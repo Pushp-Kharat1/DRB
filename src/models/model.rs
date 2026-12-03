@@ -3,6 +3,7 @@
 
 use crate::auto_params::DataStats;
 use crate::auto_tuner::auto_tune_principled;
+use crate::profiler::{add_time, profile_start, GLOBAL_PROFILER};
 use crate::{
     histogram_builder::OptimizedHistogramBuilder,
     loss::OptimizedShannonLoss,
@@ -31,6 +32,7 @@ pub struct PKBoostBuilder {
     histogram_bins: Option<usize>,
     mi_weight: Option<f64>,
     scale_pos_weight: Option<f64>,
+    random_seed: Option<u64>,
     use_auto_params: bool,
 }
 
@@ -50,6 +52,7 @@ impl Default for PKBoostBuilder {
             histogram_bins: None,
             mi_weight: None,
             scale_pos_weight: None,
+            random_seed: None,
             use_auto_params: false,
         }
     }
@@ -130,6 +133,12 @@ impl PKBoostBuilder {
         self
     }
 
+    /// Set a reproducible seed for row and feature subsampling.
+    pub fn random_seed(mut self, seed: u64) -> Self {
+        self.random_seed = Some(seed);
+        self
+    }
+
     pub fn build_with_data(
         self,
         x: ArrayView2<'_, f64>,
@@ -164,6 +173,7 @@ impl PKBoostBuilder {
                 metric_history: Vec::new(),
                 patience_counter: 0,
                 binned_data_cache: None,
+                random_seed: None,
             };
 
             // let the auto-tuner set all hyperparameters based on data characteristics
@@ -197,6 +207,7 @@ impl PKBoostBuilder {
                 metric_history: model.metric_history,
                 patience_counter: model.patience_counter,
                 binned_data_cache: None,
+                random_seed: self.random_seed,
             }
         } else {
             self.build()
@@ -229,6 +240,7 @@ impl PKBoostBuilder {
             metric_history: Vec::new(),
             patience_counter: 0,
             binned_data_cache: None,
+            random_seed: self.random_seed,
         }
     }
 }
@@ -294,6 +306,8 @@ pub struct OptimizedPKBoostShannon {
     pub patience_counter: usize,
     #[serde(skip)] // Cache can be rebuilt, no need to serialize
     pub binned_data_cache: Option<TransposedData>,
+    #[serde(default)]
+    pub random_seed: Option<u64>,
 }
 
 fn default_best_score() -> f64 {
@@ -332,12 +346,51 @@ impl OptimizedPKBoostShannon {
         verbose: bool,
     ) -> Result<(), String> {
         let fit_start_time = Instant::now();
+        let profile_fit_start = profile_start();
         let n_samples = x.nrows();
         if n_samples == 0 {
             return Err("Input data is empty".to_string());
         }
         let n_features = x.ncols();
+        if n_features == 0 {
+            return Err("Input data must contain at least one feature".to_string());
+        }
+        if y.len() != n_samples {
+            return Err(format!(
+                "x has {} rows but y has {} labels",
+                n_samples,
+                y.len()
+            ));
+        }
         let y_slice = y.as_slice().ok_or("y must be contiguous")?;
+        if let Some((x_val, y_val)) = eval_set {
+            if x_val.ncols() != n_features {
+                return Err(format!(
+                    "validation data has {} features but training data has {}",
+                    x_val.ncols(),
+                    n_features
+                ));
+            }
+            if x_val.nrows() != y_val.len() {
+                return Err(format!(
+                    "validation data has {} rows but {} labels",
+                    x_val.nrows(),
+                    y_val.len()
+                ));
+            }
+            y_val.as_slice().ok_or("validation labels must be contiguous")?;
+        }
+
+        // `fit` starts a fresh training run. Warm-start behavior, if needed,
+        // should be exposed through a separate explicit API.
+        self.trees.clear();
+        self.histogram_builder = None;
+        self.binned_data_cache = None;
+        self.best_iteration = 0;
+        self.best_score = f64::NEG_INFINITY;
+        self.metric_history.clear();
+        self.patience_counter = 0;
+        self.fitted = false;
 
         let pos_ratio = y_slice.iter().sum::<f64>() / y_slice.len() as f64;
 
@@ -378,16 +431,20 @@ impl OptimizedPKBoostShannon {
             if verbose {
                 println!("Building histograms (one-time)...");
             }
+            let t_fit = profile_start();
             let mut histogram_builder = OptimizedHistogramBuilder::new(self.histogram_bins);
             histogram_builder.fit(x);
+            add_time(&GLOBAL_PROFILER.hb_fit_ns, t_fit);
             self.histogram_builder = Some(histogram_builder);
         }
 
         let histogram_builder = self.histogram_builder.as_ref().unwrap();
 
-        // 🔥 OPTIMIZATION: Transform directly to columnar u8 TransposedData
+        // OPTIMIZATION: Transform directly to columnar u8 TransposedData
         // Eliminates intermediate row-major buffer, skips transposition, and pins bin edges in L1 cache
+        let t_tr = profile_start();
         self.binned_data_cache = Some(histogram_builder.transform_transposed_u8(x));
+        add_time(&GLOBAL_PROFILER.hb_transform_ns, t_tr);
         let transposed_data = self.binned_data_cache.as_ref().unwrap();
 
         let (val_transposed, mut val_preds) = if let Some((x_val, y_val)) = eval_set {
@@ -416,12 +473,15 @@ impl OptimizedPKBoostShannon {
         let mut tree_preds_buf = vec![0.0f64; n_samples];
         let mut grad = vec![0.0f64; n_samples];
         let mut hess = vec![0.0f64; n_samples];
+        let mut rng: StdRng = match self.random_seed {
+            Some(seed) => StdRng::seed_from_u64(seed),
+            None => StdRng::from_entropy(),
+        };
 
         // boosting iterations
         for iteration in 0..self.n_estimators {
-            let mut rng = rand::thread_rng();
-
             // stochastic gradient boosting - subsample rows
+            let t_sub = profile_start();
             let sample_size = (self.subsample * n_samples as f64) as usize;
             if sample_size < n_samples {
                 sample_indices.clear();
@@ -452,8 +512,10 @@ impl OptimizedPKBoostShannon {
                 feature_indices.clear();
                 feature_indices.extend(0..n_features);
             }
+            add_time(&GLOBAL_PROFILER.subsample_ns, t_sub);
 
             // PHASE 1: Compute gradients and hessians in-place (zero allocation)
+            let t_loss = profile_start();
             self.loss_fn.compute_gradient_hessian_into(
                 y_slice,
                 &train_preds,
@@ -461,6 +523,7 @@ impl OptimizedPKBoostShannon {
                 &mut grad,
                 &mut hess,
             );
+            add_time(&GLOBAL_PROFILER.loss_ns, t_loss);
 
             let mut tree = OptimizedTreeShannon::new(self.max_depth);
 
@@ -478,6 +541,7 @@ impl OptimizedPKBoostShannon {
             };
 
             // PHASE 2 & 3: Tree fitting + direct leaf prediction reuse
+            let tree_start = profile_start();
             tree.fit_optimized_with_predictions(
                 &transposed_data,
                 y_slice,
@@ -488,6 +552,7 @@ impl OptimizedPKBoostShannon {
                 &tree_params,
                 &mut tree_preds_buf,
             );
+            add_time(&GLOBAL_PROFILER.tree_fit_ns, tree_start);
 
             // Guard against gradient collapse
             if (iteration + 1) % 100 == 0 {
@@ -501,12 +566,14 @@ impl OptimizedPKBoostShannon {
             let adaptive_lr = self.learning_rate;
 
             // PHASE 4: Fused update and clamping in a single parallel pass
+            let t_pred = profile_start();
             train_preds
                 .par_iter_mut()
                 .zip(tree_preds_buf.par_iter())
                 .for_each(|(current_pred, &tree_pred)| {
                     *current_pred = (*current_pred + adaptive_lr * tree_pred).clamp(-10.0, 10.0);
                 });
+            add_time(&GLOBAL_PROFILER.pred_update_ns, t_pred);
 
             if let (Some(ref val_transposed_data), Some(ref mut val_preds_ref), Some((_, y_val))) =
                 (val_transposed.as_ref(), val_preds.as_mut(), eval_set)
@@ -589,6 +656,7 @@ impl OptimizedPKBoostShannon {
         }
 
         self.fitted = true;
+        add_time(&GLOBAL_PROFILER.fit_wall_ns, profile_fit_start);
         self.trees.truncate(self.best_iteration + 1);
 
         // Always print training results - these are essential output
@@ -604,6 +672,7 @@ impl OptimizedPKBoostShannon {
 
     /// Predict probabilities from ArrayView2 (zero-copy from Python)
     pub fn predict_proba(&self, x: ArrayView2<'_, f64>) -> Result<Array1<f64>, String> {
+        let prediction_start = profile_start();
         if !self.fitted {
             return Err("Model not fitted".to_string());
         }
@@ -625,6 +694,7 @@ impl OptimizedPKBoostShannon {
                 });
         }
 
+        add_time(&GLOBAL_PROFILER.predict_ns, prediction_start);
         Ok(Array1::from(self.loss_fn.sigmoid(&predictions)))
     }
 

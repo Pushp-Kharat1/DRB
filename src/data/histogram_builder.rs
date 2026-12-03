@@ -91,6 +91,10 @@ impl OptimizedHistogramBuilder {
             })
             .collect();
 
+        // A fitted builder may be reused on new data; replace its old schema.
+        self.bin_edges.clear();
+        self.n_bins_per_feature.clear();
+        self.medians.clear();
         for (edges, n_bins, median) in results {
             self.bin_edges.push(edges);
             self.n_bins_per_feature.push(n_bins);

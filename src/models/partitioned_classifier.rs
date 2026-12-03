@@ -5,6 +5,7 @@ use crate::model::OptimizedPKBoostShannon;
 use ndarray::{Array1, Array2, ArrayView1, ArrayView2};
 use rayon::prelude::*;
 use std::collections::HashMap;
+use rand::{rngs::StdRng, SeedableRng};
 
 #[derive(Debug, Clone, Copy)]
 pub enum TaskType {
@@ -53,6 +54,7 @@ pub struct PartitionedClassifier {
     specialist_weights: Vec<f64>,
     #[allow(dead_code)]
     use_weighted_ensemble: bool,
+    random_seed: Option<u64>,
 }
 
 impl PartitionedClassifier {
@@ -69,7 +71,13 @@ impl PartitionedClassifier {
             partition_sample_counts: vec![0; n],
             specialist_weights: vec![1.0; n],
             use_weighted_ensemble: true,
+            random_seed: None,
         }
+    }
+
+    /// Set a reproducible seed for partition initialization.
+    pub fn set_random_seed(&mut self, seed: u64) {
+        self.random_seed = Some(seed);
     }
 
     // K-means clustering using ArrayView2
@@ -80,7 +88,8 @@ impl PartitionedClassifier {
 
         // Initialize centroids randomly
         use rand::seq::SliceRandom;
-        let mut rng = rand::thread_rng();
+        let mut rng: StdRng = self.random_seed.map(StdRng::seed_from_u64)
+            .unwrap_or_else(StdRng::from_entropy);
         let mut indices: Vec<usize> = (0..n_samples).collect();
         indices.shuffle(&mut rng);
 
@@ -162,7 +171,8 @@ impl PartitionedClassifier {
             PartitionMethod::Random => {
                 let n_features = x.ncols();
                 use rand::Rng;
-                let mut rng = rand::thread_rng();
+                let mut rng: StdRng = self.random_seed.map(StdRng::seed_from_u64)
+                    .unwrap_or_else(StdRng::from_entropy);
                 self.centroids = (0..self.config.n_partitions)
                     .map(|_| (0..n_features).map(|_| rng.gen_range(-1.0..1.0)).collect())
                     .collect();

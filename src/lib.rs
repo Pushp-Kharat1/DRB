@@ -214,28 +214,53 @@
 //!
 //! This project is dual licensed under the GPL-3.0 License and Apache 2.0, Authors may choose either.
 
+#[path = "runtime/adaptive_parallel.rs"]
 pub mod adaptive_parallel;
+#[path = "models/adversarial.rs"]
 pub mod adversarial;
+#[path = "training/auto_params.rs"]
 pub mod auto_params;
+#[path = "training/auto_tuner.rs"]
 pub mod auto_tuner;
+#[path = "core/constants.rs"]
 pub mod constants;
+#[path = "kernels/entropy_table.rs"]
 pub mod entropy_table;
+// #[path = "runtime/fork_parallel.rs"]
 // pub mod fork_parallel;
+#[path = "data/histogram_builder.rs"]
 pub mod histogram_builder;
+#[path = "core/huber_loss.rs"]
 pub mod huber_loss;
+#[path = "models/living_booster.rs"]
 pub mod living_booster;
+#[path = "models/living_regressor.rs"]
 pub mod living_regressor;
+#[path = "core/loss.rs"]
 pub mod loss;
+#[path = "runtime/metabolism.rs"]
 pub mod metabolism;
+#[path = "metrics/metrics.rs"]
 pub mod metrics;
+#[path = "models/model.rs"]
 pub mod model;
+#[path = "models/multiclass.rs"]
 pub mod multiclass;
+#[path = "data/optimized_data.rs"]
 pub mod optimized_data;
+#[path = "models/partitioned_classifier.rs"]
 pub mod partitioned_classifier;
+#[path = "core/precision.rs"]
 pub mod precision;
+#[path = "runtime/profiler.rs"]
+pub mod profiler;
+#[path = "bindings/python_bindings.rs"]
 pub mod python_bindings;
+#[path = "models/regression.rs"]
 pub mod regression;
+#[path = "models/tree.rs"]
 pub mod tree;
+#[path = "models/tree_regression.rs"]
 pub mod tree_regression;
 
 // Re-exports for convenient access
@@ -257,6 +282,7 @@ pub use partitioned_classifier::{
     PartitionConfig, PartitionMethod, PartitionedClassifier, PartitionedClassifierBuilder, TaskType,
 };
 pub use precision::{AdaptiveCompute, PrecisionLevel, ProgressiveBuffer, ProgressivePrecision};
+pub use profiler::{enable_profiling, print_profiling_report, reset_profiler};
 pub use regression::{
     calculate_mad, calculate_mae, calculate_r2, calculate_rmse, detect_outliers,
     MSELoss as RegressionMSELoss, PKBoostRegressor, RegressionLossType,

@@ -66,7 +66,8 @@ impl PKBoostClassifier {
         gamma=0.0,
         subsample=0.8,
         colsample_bytree=0.8,
-        scale_pos_weight=1.0
+        scale_pos_weight=1.0,
+        random_seed=None
     ))]
     fn new(
         n_estimators: usize,
@@ -79,6 +80,7 @@ impl PKBoostClassifier {
         subsample: f64,
         colsample_bytree: f64,
         scale_pos_weight: f64,
+        random_seed: Option<u64>,
     ) -> Self {
         let mut model = OptimizedPKBoostShannon::new();
         model.n_estimators = n_estimators;
@@ -91,10 +93,17 @@ impl PKBoostClassifier {
         model.subsample = subsample;
         model.colsample_bytree = colsample_bytree;
         model.scale_pos_weight = scale_pos_weight;
+        model.random_seed = random_seed;
 
         Self {
             model: Some(model),
             fitted: false,
+        }
+    }
+
+    fn set_random_seed(&mut self, seed: u64) {
+        if let Some(model) = self.model.as_mut() {
+            model.random_seed = Some(seed);
         }
     }
 

@@ -56,6 +56,7 @@ fn run_single_benchmark(
     max_depth: usize,
     subsample: f64,
     colsample: f64,
+    profile: bool,
 ) -> BenchmarkResult {
     println!("\n{}", "=".repeat(65));
     println!(
@@ -74,10 +75,20 @@ fn run_single_benchmark(
         .colsample_bytree(colsample)
         .build_with_data(x.view(), y.view());
 
+    if profile {
+        pkboost::reset_profiler();
+        pkboost::enable_profiling(true);
+    }
+
     println!("Starting model training...");
     let t_fit_start = Instant::now();
     model.fit(x.view(), y.view(), None, false).expect("Training failed");
     let fit_duration = t_fit_start.elapsed().as_secs_f64();
+
+    if profile {
+        pkboost::enable_profiling(false);
+        pkboost::print_profiling_report(n_trees);
+    }
 
     let ms_per_tree = (fit_duration / n_trees as f64) * 1000.0;
     let sample_trees_per_sec = (n_samples as f64 * n_trees as f64) / fit_duration;
@@ -119,15 +130,15 @@ fn main() {
 
     // Warmup
     println!("\n--- WARMUP PHASE ---");
-    let _ = run_single_benchmark(20_000, 30, 20, 6, 0.8, 0.8);
+    let _ = run_single_benchmark(20_000, 30, 20, 6, 0.8, 0.8, false);
 
     // 200,000 Rows Benchmark
     println!("\n--- BASELINE: 200,000 ROWS ---");
-    let res_200k = run_single_benchmark(200_000, 30, 100, 6, 0.8, 0.8);
+    let res_200k = run_single_benchmark(200_000, 30, 100, 6, 0.8, 0.8, true);
 
     // 1,000,000 Rows Benchmark
     println!("\n--- BASELINE: 1,000,000 ROWS ---");
-    let res_1m = run_single_benchmark(1_000_000, 30, 100, 6, 0.8, 0.8);
+    let res_1m = run_single_benchmark(1_000_000, 30, 100, 6, 0.8, 0.8, true);
 
     // Summary Table
     println!("\n\n{}", "=".repeat(75));

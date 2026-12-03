@@ -3,8 +3,9 @@
 
 use crate::metrics::calculate_shannon_entropy;
 use crate::optimized_data::{
-    gather_node_stats, gather_node_stats_par, CachedHistogram, TransposedData,
+    gather_node_stats_into, gather_node_stats_par_into, CachedHistogram, TransposedData,
 };
+use crate::profiler::{add_time, profile_start, GLOBAL_PROFILER};
 use ndarray::ArrayView1;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -265,6 +266,7 @@ impl OptimizedTreeShannon {
         let hess_view = ArrayView1::from(hess);
 
         // OPTIMIZATION 1: Build root histogram once (parallel over features)
+        let t_root = profile_start();
         let root_hists = build_hists_optimized(
             &self.feature_indices,
             transposed_data,
@@ -275,6 +277,7 @@ impl OptimizedTreeShannon {
             params,
             true,
         );
+        add_time(&GLOBAL_PROFILER.root_hist_ns, t_root);
 
         let mut current_level = vec![SplitTask {
             node_index: 0,
@@ -294,9 +297,10 @@ impl OptimizedTreeShannon {
             }
 
             let num_nodes = current_level.len();
-            // Parallelize across nodes when multiple nodes exist; otherwise parallelize across features.
+            // When few nodes exist (< num_threads), parallelize across features so all cores stay saturated.
+            // When many nodes exist (>= num_threads), parallelize across nodes.
+            let parallel_features = num_nodes < rayon::current_num_threads();
             let parallelize_nodes = num_nodes > 1;
-            let parallel_features = !parallelize_nodes;
 
             let feature_indices = &self.feature_indices;
             let max_depth = self.max_depth;
@@ -314,7 +318,7 @@ impl OptimizedTreeShannon {
                             &hess_view,
                             params,
                             max_depth,
-                            false,
+                            parallel_features,
                         )
                     })
                     .collect()
@@ -346,6 +350,7 @@ impl OptimizedTreeShannon {
                         leaf_val,
                         sample_indices,
                     } => {
+                        let t_leaf = profile_start();
                         self.set_leaf(node_index, leaf_val);
                         if let Some(ref mut out_preds) = tree_preds {
                             for &idx in &sample_indices {
@@ -353,6 +358,7 @@ impl OptimizedTreeShannon {
                             }
                         }
                         INDEX_POOL.with(|p| p.borrow_mut().release(sample_indices));
+                        add_time(&GLOBAL_PROFILER.leaf_assign_ns, t_leaf);
                     }
                     NodeProcessResult::Split {
                         node_index,
@@ -407,6 +413,7 @@ impl OptimizedTreeShannon {
         }
 
         // Convert any leaf tasks remaining at max_depth into leaves
+        let t_leaf = profile_start();
         for task in current_level {
             let (g_total, h_total) = task.histogram[0]
                 .bins
@@ -421,35 +428,30 @@ impl OptimizedTreeShannon {
             }
             INDEX_POOL.with(|p| p.borrow_mut().release(task.sample_indices));
         }
+        add_time(&GLOBAL_PROFILER.leaf_assign_ns, t_leaf);
 
-        // OPTIMIZATION: Predict out-of-bag rows (only for samples that were not in sample_indices)
+        // OPTIMIZATION: Predict out-of-bag rows in parallel across Rayon worker threads
+        let t_oob = profile_start();
         if let Some(ref mut out_preds) = tree_preds {
             if sample_indices.len() < transposed_data.n_samples {
-                let is_sorted = sample_indices.windows(2).all(|w| w[0] <= w[1]);
-                if is_sorted {
-                    let mut sample_iter = sample_indices.iter().copied().peekable();
-                    for i in 0..transposed_data.n_samples {
-                        if sample_iter.peek() == Some(&i) {
-                            sample_iter.next();
-                        } else {
-                            out_preds[i] = self.predict_from_transposed(transposed_data, i);
-                        }
-                    }
-                } else {
-                    let mut in_bag = vec![false; transposed_data.n_samples];
-                    for &i in sample_indices {
-                        if i < in_bag.len() {
-                            in_bag[i] = true;
-                        }
-                    }
-                    for i in 0..transposed_data.n_samples {
-                        if !in_bag[i] {
-                            out_preds[i] = self.predict_from_transposed(transposed_data, i);
-                        }
+                let n_total = transposed_data.n_samples;
+                let mut in_bag = vec![false; n_total];
+                for &i in sample_indices {
+                    if i < n_total {
+                        in_bag[i] = true;
                     }
                 }
+                out_preds
+                    .par_iter_mut()
+                    .enumerate()
+                    .for_each(|(i, pred)| {
+                        if !in_bag[i] {
+                            *pred = self.predict_from_transposed(transposed_data, i);
+                        }
+                    });
             }
         }
+        add_time(&GLOBAL_PROFILER.oob_predict_ns, t_oob);
     }
 }
 
@@ -488,6 +490,39 @@ struct SplitTask {
 // OPTIMIZATION 7: Thread-local memory pooling
 thread_local! {
     static INDEX_POOL: RefCell<IndexPool> = RefCell::new(IndexPool::new());
+    static STATS_POOL: RefCell<StatsPool> = RefCell::new(StatsPool::new());
+}
+
+struct StatsPool {
+    buffers: Vec<Vec<[f64; 4]>>,
+}
+
+impl StatsPool {
+    fn new() -> Self {
+        Self {
+            buffers: Vec::with_capacity(8),
+        }
+    }
+
+    fn acquire(&mut self, capacity: usize) -> Vec<[f64; 4]> {
+        self.buffers
+            .pop()
+            .map(|mut buf| {
+                buf.clear();
+                if buf.capacity() < capacity {
+                    buf.reserve(capacity - buf.capacity());
+                }
+                buf
+            })
+            .unwrap_or_else(|| Vec::with_capacity(capacity))
+    }
+
+    fn release(&mut self, mut buf: Vec<[f64; 4]>) {
+        buf.clear();
+        if self.buffers.len() < 8 {
+            self.buffers.push(buf);
+        }
+    }
 }
 
 struct IndexPool {
@@ -625,6 +660,7 @@ fn process_split_task(
         };
     }
 
+    let t_split = profile_start();
     let best_split = find_best_split_across_features_optimized(
         &task.histogram,
         &precomputed,
@@ -632,6 +668,7 @@ fn process_split_task(
         task.depth as i32,
         parallel_features,
     );
+    add_time(&GLOBAL_PROFILER.split_find_ns, t_split);
 
     if best_split.is_none() || best_split.unwrap().1.best_gain <= 1e-6 {
         return NodeProcessResult::Leaf {
@@ -652,6 +689,7 @@ fn process_split_task(
         )
     });
 
+    let t_part = profile_start();
     partition_into_optimized(
         &task.sample_indices,
         best_feature_global_idx,
@@ -660,6 +698,7 @@ fn process_split_task(
         &mut left_indices,
         &mut right_indices,
     );
+    add_time(&GLOBAL_PROFILER.partition_ns, t_part);
 
     if left_indices.is_empty() || right_indices.is_empty() {
         INDEX_POOL.with(|p| {
@@ -687,6 +726,7 @@ fn process_split_task(
             params,
             parallel_features,
         );
+        let t_sub = profile_start();
         let larger_hists: Vec<CachedHistogram> = if parallel_features {
             task.histogram
                 .par_iter()
@@ -700,6 +740,7 @@ fn process_split_task(
                 .map(|(parent, sibling)| parent.subtract(sibling))
                 .collect()
         };
+        add_time(&GLOBAL_PROFILER.hist_sub_ns, t_sub);
         (smaller_hists, larger_hists)
     } else {
         let smaller_hists = build_hists_optimized(
@@ -712,6 +753,7 @@ fn process_split_task(
             params,
             parallel_features,
         );
+        let t_sub = profile_start();
         let larger_hists: Vec<CachedHistogram> = if parallel_features {
             task.histogram
                 .par_iter()
@@ -725,6 +767,7 @@ fn process_split_task(
                 .map(|(parent, sibling)| parent.subtract(sibling))
                 .collect()
         };
+        add_time(&GLOBAL_PROFILER.hist_sub_ns, t_sub);
         (larger_hists, smaller_hists)
     };
 
@@ -771,11 +814,14 @@ fn build_hists_optimized(
                 params.n_bins_per_feature[feat_idx_local],
             )
         };
-        return if use_parallel {
+        let t_build = profile_start();
+        let res = if use_parallel {
             feature_indices.par_iter().enumerate().map(build).collect()
         } else {
             feature_indices.iter().enumerate().map(build).collect()
         };
+        add_time(&GLOBAL_PROFILER.hist_build_ns, t_build);
+        return res;
     }
 
     let (g, h, yv) = (
@@ -783,26 +829,74 @@ fn build_hists_optimized(
         hess.as_slice().expect("hess must be contiguous"),
         y.as_slice().expect("y must be contiguous"),
     );
-    let stats: Vec<[f64; 4]> = if indices.len() >= 8192 {
-        gather_node_stats_par(indices, g, h, yv)
+    let mut stats = STATS_POOL.with(|p| p.borrow_mut().acquire(indices.len()));
+    let t_gather = profile_start();
+    if indices.len() >= 8192 {
+        gather_node_stats_par_into(indices, g, h, yv, &mut stats);
     } else {
-        gather_node_stats(indices, g, h, yv)
-    };
+        gather_node_stats_into(indices, g, h, yv, &mut stats);
+    }
+    add_time(&GLOBAL_PROFILER.hist_gather_ns, t_gather);
 
-    let build = |(feat_idx_local, &actual_feat_idx): (usize, &usize)| {
-        transposed_data.build_histogram_ordered(
-            actual_feat_idx,
+    let n_feats = feature_indices.len();
+    let num_pairs = n_feats / 2;
+    let has_odd = n_feats % 2 == 1;
+
+    let build_pair = |pair_idx: usize| {
+        let idx_a_local = pair_idx * 2;
+        let idx_b_local = pair_idx * 2 + 1;
+        let actual_a = feature_indices[idx_a_local];
+        let actual_b = feature_indices[idx_b_local];
+        transposed_data.build_histogram_ordered_pair(
+            actual_a,
+            actual_b,
             indices,
             &stats,
-            params.n_bins_per_feature[feat_idx_local],
+            params.n_bins_per_feature[idx_a_local],
+            params.n_bins_per_feature[idx_b_local],
         )
     };
 
+    let t_build = profile_start();
+    let mut res: Vec<CachedHistogram> = Vec::with_capacity(n_feats);
     if use_parallel {
-        feature_indices.par_iter().enumerate().map(build).collect()
+        let pairs: Vec<(CachedHistogram, CachedHistogram)> =
+            (0..num_pairs).into_par_iter().map(build_pair).collect();
+        for (ha, hb) in pairs {
+            res.push(ha);
+            res.push(hb);
+        }
+        if has_odd {
+            let odd_idx_local = n_feats - 1;
+            let actual = feature_indices[odd_idx_local];
+            res.push(transposed_data.build_histogram_ordered(
+                actual,
+                indices,
+                &stats,
+                params.n_bins_per_feature[odd_idx_local],
+            ));
+        }
     } else {
-        feature_indices.iter().enumerate().map(build).collect()
+        for p in 0..num_pairs {
+            let (ha, hb) = build_pair(p);
+            res.push(ha);
+            res.push(hb);
+        }
+        if has_odd {
+            let odd_idx_local = n_feats - 1;
+            let actual = feature_indices[odd_idx_local];
+            res.push(transposed_data.build_histogram_ordered(
+                actual,
+                indices,
+                &stats,
+                params.n_bins_per_feature[odd_idx_local],
+            ));
+        }
     }
+    add_time(&GLOBAL_PROFILER.hist_build_ns, t_build);
+
+    STATS_POOL.with(|p| p.borrow_mut().release(stats));
+    res
 }
 
 // OPTIMIZATION 10: Fast feature elimination with early exit

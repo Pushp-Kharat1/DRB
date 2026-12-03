@@ -13,6 +13,144 @@ fn saturate_bin(value: i32) -> u8 {
     value.clamp(0, 255) as u8
 }
 
+#[cfg(target_arch = "x86_64")]
+#[inline]
+#[target_feature(enable = "avx")]
+unsafe fn add_stat_avx(dest: *mut [f64; 4], stat: &[f64; 4]) {
+    use std::arch::x86_64::*;
+    let v_st = _mm256_loadu_pd(stat.as_ptr());
+    let v_cur = _mm256_loadu_pd(dest as *const f64);
+    _mm256_storeu_pd(dest as *mut f64, _mm256_add_pd(v_cur, v_st));
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+unsafe fn add_stat(dest: *mut [f64; 4], stat: &[f64; 4]) {
+    if std::is_x86_feature_detected!("avx") {
+        add_stat_avx(dest, stat);
+    } else {
+        let d = &mut *dest;
+        d[0] += stat[0];
+        d[1] += stat[1];
+        d[2] += stat[2];
+        d[3] += stat[3];
+    }
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+unsafe fn add_stat(dest: *mut [f64; 4], stat: &[f64; 4]) {
+    let d = &mut *dest;
+    d[0] += stat[0];
+    d[1] += stat[1];
+    d[2] += stat[2];
+    d[3] += stat[3];
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+#[target_feature(enable = "avx")]
+unsafe fn add_sample_avx_impl(dest: *mut [f64; 4], g: f64, h: f64, y: f64) {
+    use std::arch::x86_64::*;
+    let v_st = _mm256_set_pd(1.0, y, h, g);
+    let v_cur = _mm256_loadu_pd(dest as *const f64);
+    _mm256_storeu_pd(dest as *mut f64, _mm256_add_pd(v_cur, v_st));
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+unsafe fn add_sample_avx(dest: *mut [f64; 4], g: f64, h: f64, y: f64) {
+    if std::is_x86_feature_detected!("avx") {
+        add_sample_avx_impl(dest, g, h, y);
+    } else {
+        let d = &mut *dest;
+        d[0] += g;
+        d[1] += h;
+        d[2] += y;
+        d[3] += 1.0;
+    }
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+unsafe fn add_sample_avx(dest: *mut [f64; 4], g: f64, h: f64, y: f64) {
+    let d = &mut *dest;
+    d[0] += g;
+    d[1] += h;
+    d[2] += y;
+    d[3] += 1.0;
+}
+
+/// In-place gather per-sample `[grad, hess, y, 1.0]` into a pre-allocated/pooled buffer.
+pub fn gather_node_stats_into(
+    indices: &[usize],
+    grad: &[f64],
+    hess: &[f64],
+    y: &[f64],
+    out: &mut Vec<[f64; 4]>,
+) {
+    if let Some(&max_idx) = indices.iter().max() {
+        assert!(
+            max_idx < grad.len() && max_idx < hess.len() && max_idx < y.len(),
+            "sample index {max_idx} out of range"
+        );
+    }
+    out.clear();
+    if out.capacity() < indices.len() {
+        out.reserve(indices.len());
+    }
+    unsafe {
+        out.set_len(indices.len());
+    }
+    for (d, &i) in out.iter_mut().zip(indices) {
+        unsafe {
+            *d = [
+                *grad.get_unchecked(i),
+                *hess.get_unchecked(i),
+                *y.get_unchecked(i),
+                1.0,
+            ];
+        }
+    }
+}
+
+/// In-place parallel gather per-sample `[grad, hess, y, 1.0]` into a pre-allocated/pooled buffer.
+pub fn gather_node_stats_par_into(
+    indices: &[usize],
+    grad: &[f64],
+    hess: &[f64],
+    y: &[f64],
+    out: &mut Vec<[f64; 4]>,
+) {
+    if let Some(&max_idx) = indices.iter().max() {
+        assert!(
+            max_idx < grad.len() && max_idx < hess.len() && max_idx < y.len(),
+            "sample index {max_idx} out of range"
+        );
+    }
+    out.clear();
+    if out.capacity() < indices.len() {
+        out.reserve(indices.len());
+    }
+    unsafe {
+        out.set_len(indices.len());
+    }
+    out.par_chunks_mut(GATHER_CHUNK)
+        .zip(indices.par_chunks(GATHER_CHUNK))
+        .for_each(|(dst, idx)| {
+            for (d, &i) in dst.iter_mut().zip(idx) {
+                unsafe {
+                    *d = [
+                        *grad.get_unchecked(i),
+                        *hess.get_unchecked(i),
+                        *y.get_unchecked(i),
+                        1.0,
+                    ];
+                }
+            }
+        });
+}
+
 /// Gather per-sample `[grad, hess, y, 1.0]` for one tree node, in `indices`
 /// order, so every feature's histogram can read them sequentially instead of
 /// re-gathering three random-access arrays per feature. Bounds-checked: this
@@ -23,10 +161,9 @@ pub fn gather_node_stats(
     hess: &[f64],
     y: &[f64],
 ) -> Vec<[f64; 4]> {
-    indices
-        .iter()
-        .map(|&i| [grad[i], hess[i], y[i], 1.0])
-        .collect()
+    let mut out = Vec::with_capacity(indices.len());
+    gather_node_stats_into(indices, grad, hess, y, &mut out);
+    out
 }
 
 /// Chunk size for [`gather_node_stats_par`].
@@ -42,14 +179,8 @@ pub fn gather_node_stats_par(
     hess: &[f64],
     y: &[f64],
 ) -> Vec<[f64; 4]> {
-    let mut out = vec![[0.0f64; 4]; indices.len()];
-    out.par_chunks_mut(GATHER_CHUNK)
-        .zip(indices.par_chunks(GATHER_CHUNK))
-        .for_each(|(dst, idx)| {
-            for (d, &i) in dst.iter_mut().zip(idx) {
-                *d = [grad[i], hess[i], y[i], 1.0];
-            }
-        });
+    let mut out = Vec::with_capacity(indices.len());
+    gather_node_stats_par_into(indices, grad, hess, y, &mut out);
     out
 }
 
@@ -185,11 +316,6 @@ impl TransposedData {
         let hess_slice = hess.as_slice().unwrap();
         let y_slice = y.as_slice().unwrap();
 
-        let max_bin = n_bins - 1;
-
-        // The loops below use unchecked indexing, so these checks are what keep
-        // this safe function sound in release builds. They are O(len) and cheap
-        // compared to the histogram work itself.
         assert_eq!(feature_values.len(), self.n_samples);
         assert!(
             grad_slice.len() >= self.n_samples
@@ -199,101 +325,76 @@ impl TransposedData {
             self.n_samples
         );
 
-        // Interleaved [grad, hess, y, count] per bin: the four accumulators
-        // for a bin are adjacent in memory (32 bytes) instead of spread across
-        // four separate arrays. Per-bin summation order is
-        // unchanged, so results are bit-identical to the old layout.
+        let max_bin = n_bins - 1;
+
+        if let Some(&max_idx) = indices.iter().max() {
+            if max_idx >= self.n_samples {
+                invalid_sample_index(max_idx, self.n_samples);
+            }
+        }
+
+        // 4 sub-accumulators (bins_0..bins_3) to completely eliminate
+        // Read-After-Write (RAW) pipeline dependency stalls on identical bins.
         let mut bins_0 = vec![[0.0f64; 4]; n_bins];
         let mut bins_1 = vec![[0.0f64; 4]; n_bins];
-        let n_samples = self.n_samples;
+        let mut bins_2 = vec![[0.0f64; 4]; n_bins];
+        let mut bins_3 = vec![[0.0f64; 4]; n_bins];
 
-        // 8x unrolled with dual sub-accumulators (bins_0 and bins_1) to eliminate
-        // Read-After-Write (RAW) pipeline dependency stalls on identical bins.
+        let p_bins_0 = bins_0.as_mut_ptr();
+        let p_bins_1 = bins_1.as_mut_ptr();
+        let p_bins_2 = bins_2.as_mut_ptr();
+        let p_bins_3 = bins_3.as_mut_ptr();
+        let p_feats = feature_values.as_ptr();
+        let p_grad = grad_slice.as_ptr();
+        let p_hess = hess_slice.as_ptr();
+        let p_y = y_slice.as_ptr();
+
         let mut chunks = indices.chunks_exact(8);
         for chunk in &mut chunks {
-            let max_idx = chunk.iter().copied().fold(0, usize::max);
-            if max_idx >= n_samples {
-                invalid_sample_index(max_idx, n_samples);
-            }
             unsafe {
                 let idx0 = *chunk.get_unchecked(0);
                 let idx1 = *chunk.get_unchecked(1);
-                let bin0 = bin_index(*feature_values.get_unchecked(idx0), max_bin);
-                let bin1 = bin_index(*feature_values.get_unchecked(idx1), max_bin);
-                let e0 = bins_0.get_unchecked_mut(bin0);
-                let e1 = bins_1.get_unchecked_mut(bin1);
-                e0[0] += *grad_slice.get_unchecked(idx0);
-                e0[1] += *hess_slice.get_unchecked(idx0);
-                e0[2] += *y_slice.get_unchecked(idx0);
-                e0[3] += 1.0;
-                e1[0] += *grad_slice.get_unchecked(idx1);
-                e1[1] += *hess_slice.get_unchecked(idx1);
-                e1[2] += *y_slice.get_unchecked(idx1);
-                e1[3] += 1.0;
-
                 let idx2 = *chunk.get_unchecked(2);
                 let idx3 = *chunk.get_unchecked(3);
-                let bin2 = bin_index(*feature_values.get_unchecked(idx2), max_bin);
-                let bin3 = bin_index(*feature_values.get_unchecked(idx3), max_bin);
-                let e2 = bins_0.get_unchecked_mut(bin2);
-                let e3 = bins_1.get_unchecked_mut(bin3);
-                e2[0] += *grad_slice.get_unchecked(idx2);
-                e2[1] += *hess_slice.get_unchecked(idx2);
-                e2[2] += *y_slice.get_unchecked(idx2);
-                e2[3] += 1.0;
-                e3[0] += *grad_slice.get_unchecked(idx3);
-                e3[1] += *hess_slice.get_unchecked(idx3);
-                e3[2] += *y_slice.get_unchecked(idx3);
-                e3[3] += 1.0;
-
                 let idx4 = *chunk.get_unchecked(4);
                 let idx5 = *chunk.get_unchecked(5);
-                let bin4 = bin_index(*feature_values.get_unchecked(idx4), max_bin);
-                let bin5 = bin_index(*feature_values.get_unchecked(idx5), max_bin);
-                let e4 = bins_0.get_unchecked_mut(bin4);
-                let e5 = bins_1.get_unchecked_mut(bin5);
-                e4[0] += *grad_slice.get_unchecked(idx4);
-                e4[1] += *hess_slice.get_unchecked(idx4);
-                e4[2] += *y_slice.get_unchecked(idx4);
-                e4[3] += 1.0;
-                e5[0] += *grad_slice.get_unchecked(idx5);
-                e5[1] += *hess_slice.get_unchecked(idx5);
-                e5[2] += *y_slice.get_unchecked(idx5);
-                e5[3] += 1.0;
-
                 let idx6 = *chunk.get_unchecked(6);
                 let idx7 = *chunk.get_unchecked(7);
-                let bin6 = bin_index(*feature_values.get_unchecked(idx6), max_bin);
-                let bin7 = bin_index(*feature_values.get_unchecked(idx7), max_bin);
-                let e6 = bins_0.get_unchecked_mut(bin6);
-                let e7 = bins_1.get_unchecked_mut(bin7);
-                e6[0] += *grad_slice.get_unchecked(idx6);
-                e6[1] += *hess_slice.get_unchecked(idx6);
-                e6[2] += *y_slice.get_unchecked(idx6);
-                e6[3] += 1.0;
-                e7[0] += *grad_slice.get_unchecked(idx7);
-                e7[1] += *hess_slice.get_unchecked(idx7);
-                e7[2] += *y_slice.get_unchecked(idx7);
-                e7[3] += 1.0;
+
+                let bin0 = bin_index(*p_feats.add(idx0), max_bin);
+                let bin1 = bin_index(*p_feats.add(idx1), max_bin);
+                let bin2 = bin_index(*p_feats.add(idx2), max_bin);
+                let bin3 = bin_index(*p_feats.add(idx3), max_bin);
+                let bin4 = bin_index(*p_feats.add(idx4), max_bin);
+                let bin5 = bin_index(*p_feats.add(idx5), max_bin);
+                let bin6 = bin_index(*p_feats.add(idx6), max_bin);
+                let bin7 = bin_index(*p_feats.add(idx7), max_bin);
+
+                add_sample_avx(p_bins_0.add(bin0), *p_grad.add(idx0), *p_hess.add(idx0), *p_y.add(idx0));
+                add_sample_avx(p_bins_1.add(bin1), *p_grad.add(idx1), *p_hess.add(idx1), *p_y.add(idx1));
+                add_sample_avx(p_bins_2.add(bin2), *p_grad.add(idx2), *p_hess.add(idx2), *p_y.add(idx2));
+                add_sample_avx(p_bins_3.add(bin3), *p_grad.add(idx3), *p_hess.add(idx3), *p_y.add(idx3));
+                add_sample_avx(p_bins_0.add(bin4), *p_grad.add(idx4), *p_hess.add(idx4), *p_y.add(idx4));
+                add_sample_avx(p_bins_1.add(bin5), *p_grad.add(idx5), *p_hess.add(idx5), *p_y.add(idx5));
+                add_sample_avx(p_bins_2.add(bin6), *p_grad.add(idx6), *p_hess.add(idx6), *p_y.add(idx6));
+                add_sample_avx(p_bins_3.add(bin7), *p_grad.add(idx7), *p_hess.add(idx7), *p_y.add(idx7));
             }
         }
         for &idx in chunks.remainder() {
-            if idx >= n_samples {
-                invalid_sample_index(idx, n_samples);
+            unsafe {
+                let bin = bin_index(*p_feats.add(idx), max_bin);
+                add_sample_avx(p_bins_0.add(bin), *p_grad.add(idx), *p_hess.add(idx), *p_y.add(idx));
             }
-            let e = &mut bins_0[bin_index(feature_values[idx], max_bin)];
-            e[0] += grad_slice[idx];
-            e[1] += hess_slice[idx];
-            e[2] += y_slice[idx];
-            e[3] += 1.0;
         }
 
-        // Merge sub-accumulators (only n_bins operations)
+        // Merge 4 sub-accumulators
         for i in 0..n_bins {
-            bins_0[i][0] += bins_1[i][0];
-            bins_0[i][1] += bins_1[i][1];
-            bins_0[i][2] += bins_1[i][2];
-            bins_0[i][3] += bins_1[i][3];
+            unsafe {
+                let p0 = p_bins_0.add(i);
+                add_stat(p0, &bins_1[i]);
+                add_stat(p0, &bins_2[i]);
+                add_stat(p0, &bins_3[i]);
+            }
         }
 
         CachedHistogram::from_bins(bins_0)
@@ -327,108 +428,225 @@ impl TransposedData {
 
         let feature_values = self.get_feature_values(feature_idx);
         assert_eq!(feature_values.len(), self.n_samples);
-        let n_samples = self.n_samples;
         let max_bin = n_bins - 1;
+
+        if let Some(&max_idx) = indices.iter().max() {
+            if max_idx >= self.n_samples {
+                invalid_sample_index(max_idx, self.n_samples);
+            }
+        }
+
+        // 4 sub-accumulators (bins_0..bins_3) to completely eliminate RAW stalls
         let mut bins_0 = vec![[0.0f64; 4]; n_bins];
         let mut bins_1 = vec![[0.0f64; 4]; n_bins];
+        let mut bins_2 = vec![[0.0f64; 4]; n_bins];
+        let mut bins_3 = vec![[0.0f64; 4]; n_bins];
+
+        let p_bins_0 = bins_0.as_mut_ptr();
+        let p_bins_1 = bins_1.as_mut_ptr();
+        let p_bins_2 = bins_2.as_mut_ptr();
+        let p_bins_3 = bins_3.as_mut_ptr();
+        let p_feats = feature_values.as_ptr();
 
         let mut idx_chunks = indices.chunks_exact(8);
         let mut stat_chunks = stats.chunks_exact(8);
         for (ic, sc) in (&mut idx_chunks).zip(&mut stat_chunks) {
-            let max_idx = ic.iter().copied().fold(0, usize::max);
-            if max_idx >= n_samples {
-                invalid_sample_index(max_idx, n_samples);
-            }
             unsafe {
                 let idx0 = *ic.get_unchecked(0);
                 let idx1 = *ic.get_unchecked(1);
-                let bin0 = bin_index(*feature_values.get_unchecked(idx0), max_bin);
-                let bin1 = bin_index(*feature_values.get_unchecked(idx1), max_bin);
-                let st0 = sc.get_unchecked(0);
-                let st1 = sc.get_unchecked(1);
-                let e0 = bins_0.get_unchecked_mut(bin0);
-                let e1 = bins_1.get_unchecked_mut(bin1);
-                e0[0] += st0[0];
-                e0[1] += st0[1];
-                e0[2] += st0[2];
-                e0[3] += st0[3];
-                e1[0] += st1[0];
-                e1[1] += st1[1];
-                e1[2] += st1[2];
-                e1[3] += st1[3];
-
                 let idx2 = *ic.get_unchecked(2);
                 let idx3 = *ic.get_unchecked(3);
-                let bin2 = bin_index(*feature_values.get_unchecked(idx2), max_bin);
-                let bin3 = bin_index(*feature_values.get_unchecked(idx3), max_bin);
-                let st2 = sc.get_unchecked(2);
-                let st3 = sc.get_unchecked(3);
-                let e2 = bins_0.get_unchecked_mut(bin2);
-                let e3 = bins_1.get_unchecked_mut(bin3);
-                e2[0] += st2[0];
-                e2[1] += st2[1];
-                e2[2] += st2[2];
-                e2[3] += st2[3];
-                e3[0] += st3[0];
-                e3[1] += st3[1];
-                e3[2] += st3[2];
-                e3[3] += st3[3];
-
                 let idx4 = *ic.get_unchecked(4);
                 let idx5 = *ic.get_unchecked(5);
-                let bin4 = bin_index(*feature_values.get_unchecked(idx4), max_bin);
-                let bin5 = bin_index(*feature_values.get_unchecked(idx5), max_bin);
-                let st4 = sc.get_unchecked(4);
-                let st5 = sc.get_unchecked(5);
-                let e4 = bins_0.get_unchecked_mut(bin4);
-                let e5 = bins_1.get_unchecked_mut(bin5);
-                e4[0] += st4[0];
-                e4[1] += st4[1];
-                e4[2] += st4[2];
-                e4[3] += st4[3];
-                e5[0] += st5[0];
-                e5[1] += st5[1];
-                e5[2] += st5[2];
-                e5[3] += st5[3];
-
                 let idx6 = *ic.get_unchecked(6);
                 let idx7 = *ic.get_unchecked(7);
-                let bin6 = bin_index(*feature_values.get_unchecked(idx6), max_bin);
-                let bin7 = bin_index(*feature_values.get_unchecked(idx7), max_bin);
-                let st6 = sc.get_unchecked(6);
-                let st7 = sc.get_unchecked(7);
-                let e6 = bins_0.get_unchecked_mut(bin6);
-                let e7 = bins_1.get_unchecked_mut(bin7);
-                e6[0] += st6[0];
-                e6[1] += st6[1];
-                e6[2] += st6[2];
-                e6[3] += st6[3];
-                e7[0] += st7[0];
-                e7[1] += st7[1];
-                e7[2] += st7[2];
-                e7[3] += st7[3];
+
+                let bin0 = bin_index(*p_feats.add(idx0), max_bin);
+                let bin1 = bin_index(*p_feats.add(idx1), max_bin);
+                let bin2 = bin_index(*p_feats.add(idx2), max_bin);
+                let bin3 = bin_index(*p_feats.add(idx3), max_bin);
+                let bin4 = bin_index(*p_feats.add(idx4), max_bin);
+                let bin5 = bin_index(*p_feats.add(idx5), max_bin);
+                let bin6 = bin_index(*p_feats.add(idx6), max_bin);
+                let bin7 = bin_index(*p_feats.add(idx7), max_bin);
+
+                add_stat(p_bins_0.add(bin0), sc.get_unchecked(0));
+                add_stat(p_bins_1.add(bin1), sc.get_unchecked(1));
+                add_stat(p_bins_2.add(bin2), sc.get_unchecked(2));
+                add_stat(p_bins_3.add(bin3), sc.get_unchecked(3));
+                add_stat(p_bins_0.add(bin4), sc.get_unchecked(4));
+                add_stat(p_bins_1.add(bin5), sc.get_unchecked(5));
+                add_stat(p_bins_2.add(bin6), sc.get_unchecked(6));
+                add_stat(p_bins_3.add(bin7), sc.get_unchecked(7));
             }
         }
         for (&idx, st) in idx_chunks.remainder().iter().zip(stat_chunks.remainder()) {
-            if idx >= n_samples {
-                invalid_sample_index(idx, n_samples);
+            unsafe {
+                let bin = bin_index(*p_feats.add(idx), max_bin);
+                add_stat(p_bins_0.add(bin), st);
             }
-            let e = &mut bins_0[bin_index(feature_values[idx], max_bin)];
-            e[0] += st[0];
-            e[1] += st[1];
-            e[2] += st[2];
-            e[3] += st[3];
         }
 
-        // Merge sub-accumulators (only n_bins operations)
+        // Merge sub-accumulators
         for i in 0..n_bins {
-            bins_0[i][0] += bins_1[i][0];
-            bins_0[i][1] += bins_1[i][1];
-            bins_0[i][2] += bins_1[i][2];
-            bins_0[i][3] += bins_1[i][3];
+            unsafe {
+                let p0 = p_bins_0.add(i);
+                add_stat(p0, &bins_1[i]);
+                add_stat(p0, &bins_2[i]);
+                add_stat(p0, &bins_3[i]);
+            }
         }
 
         CachedHistogram::from_bins(bins_0)
+    }
+
+    /// Build two features' histograms simultaneously in a single pass over `indices` and `stats`.
+    /// Reading `stats` and `indices` once for two features cuts memory bus streaming traffic in half!
+    #[inline]
+    pub fn build_histogram_ordered_pair(
+        &self,
+        feat_a: usize,
+        feat_b: usize,
+        indices: &[usize],
+        stats: &[[f64; 4]],
+        n_bins_a: usize,
+        n_bins_b: usize,
+    ) -> (CachedHistogram, CachedHistogram) {
+        if n_bins_a == 0 || n_bins_b == 0 {
+            return (
+                self.build_histogram_ordered(feat_a, indices, stats, n_bins_a),
+                self.build_histogram_ordered(feat_b, indices, stats, n_bins_b),
+            );
+        }
+        assert!(
+            feat_a < self.n_features && feat_b < self.n_features,
+            "feature indices out of range"
+        );
+        assert_eq!(stats.len(), indices.len());
+
+        let p_feats_a = self.get_feature_values(feat_a).as_ptr();
+        let p_feats_b = self.get_feature_values(feat_b).as_ptr();
+        let max_bin_a = n_bins_a - 1;
+        let max_bin_b = n_bins_b - 1;
+
+        if let Some(&max_idx) = indices.iter().max() {
+            if max_idx >= self.n_samples {
+                invalid_sample_index(max_idx, self.n_samples);
+            }
+        }
+
+        let mut a_0 = vec![[0.0f64; 4]; n_bins_a];
+        let mut a_1 = vec![[0.0f64; 4]; n_bins_a];
+        let mut a_2 = vec![[0.0f64; 4]; n_bins_a];
+        let mut a_3 = vec![[0.0f64; 4]; n_bins_a];
+
+        let mut b_0 = vec![[0.0f64; 4]; n_bins_b];
+        let mut b_1 = vec![[0.0f64; 4]; n_bins_b];
+        let mut b_2 = vec![[0.0f64; 4]; n_bins_b];
+        let mut b_3 = vec![[0.0f64; 4]; n_bins_b];
+
+        let pa_0 = a_0.as_mut_ptr();
+        let pa_1 = a_1.as_mut_ptr();
+        let pa_2 = a_2.as_mut_ptr();
+        let pa_3 = a_3.as_mut_ptr();
+
+        let pb_0 = b_0.as_mut_ptr();
+        let pb_1 = b_1.as_mut_ptr();
+        let pb_2 = b_2.as_mut_ptr();
+        let pb_3 = b_3.as_mut_ptr();
+
+        let mut idx_chunks = indices.chunks_exact(8);
+        let mut stat_chunks = stats.chunks_exact(8);
+        for (ic, sc) in (&mut idx_chunks).zip(&mut stat_chunks) {
+            unsafe {
+                let idx0 = *ic.get_unchecked(0);
+                let idx1 = *ic.get_unchecked(1);
+                let idx2 = *ic.get_unchecked(2);
+                let idx3 = *ic.get_unchecked(3);
+                let idx4 = *ic.get_unchecked(4);
+                let idx5 = *ic.get_unchecked(5);
+                let idx6 = *ic.get_unchecked(6);
+                let idx7 = *ic.get_unchecked(7);
+
+                let ba0 = bin_index(*p_feats_a.add(idx0), max_bin_a);
+                let bb0 = bin_index(*p_feats_b.add(idx0), max_bin_b);
+                let ba1 = bin_index(*p_feats_a.add(idx1), max_bin_a);
+                let bb1 = bin_index(*p_feats_b.add(idx1), max_bin_b);
+                let ba2 = bin_index(*p_feats_a.add(idx2), max_bin_a);
+                let bb2 = bin_index(*p_feats_b.add(idx2), max_bin_b);
+                let ba3 = bin_index(*p_feats_a.add(idx3), max_bin_a);
+                let bb3 = bin_index(*p_feats_b.add(idx3), max_bin_b);
+
+                let ba4 = bin_index(*p_feats_a.add(idx4), max_bin_a);
+                let bb4 = bin_index(*p_feats_b.add(idx4), max_bin_b);
+                let ba5 = bin_index(*p_feats_a.add(idx5), max_bin_a);
+                let bb5 = bin_index(*p_feats_b.add(idx5), max_bin_b);
+                let ba6 = bin_index(*p_feats_a.add(idx6), max_bin_a);
+                let bb6 = bin_index(*p_feats_b.add(idx6), max_bin_b);
+                let ba7 = bin_index(*p_feats_a.add(idx7), max_bin_a);
+                let bb7 = bin_index(*p_feats_b.add(idx7), max_bin_b);
+
+                let s0 = sc.get_unchecked(0);
+                add_stat(pa_0.add(ba0), s0);
+                add_stat(pb_0.add(bb0), s0);
+
+                let s1 = sc.get_unchecked(1);
+                add_stat(pa_1.add(ba1), s1);
+                add_stat(pb_1.add(bb1), s1);
+
+                let s2 = sc.get_unchecked(2);
+                add_stat(pa_2.add(ba2), s2);
+                add_stat(pb_2.add(bb2), s2);
+
+                let s3 = sc.get_unchecked(3);
+                add_stat(pa_3.add(ba3), s3);
+                add_stat(pb_3.add(bb3), s3);
+
+                let s4 = sc.get_unchecked(4);
+                add_stat(pa_0.add(ba4), s4);
+                add_stat(pb_0.add(bb4), s4);
+
+                let s5 = sc.get_unchecked(5);
+                add_stat(pa_1.add(ba5), s5);
+                add_stat(pb_1.add(bb5), s5);
+
+                let s6 = sc.get_unchecked(6);
+                add_stat(pa_2.add(ba6), s6);
+                add_stat(pb_2.add(bb6), s6);
+
+                let s7 = sc.get_unchecked(7);
+                add_stat(pa_3.add(ba7), s7);
+                add_stat(pb_3.add(bb7), s7);
+            }
+        }
+        for (&idx, st) in idx_chunks.remainder().iter().zip(stat_chunks.remainder()) {
+            unsafe {
+                let ba = bin_index(*p_feats_a.add(idx), max_bin_a);
+                let bb = bin_index(*p_feats_b.add(idx), max_bin_b);
+                add_stat(pa_0.add(ba), st);
+                add_stat(pb_0.add(bb), st);
+            }
+        }
+
+        // Merge sub-accumulators
+        for i in 0..n_bins_a {
+            unsafe {
+                let p = pa_0.add(i);
+                add_stat(p, &a_1[i]);
+                add_stat(p, &a_2[i]);
+                add_stat(p, &a_3[i]);
+            }
+        }
+        for i in 0..n_bins_b {
+            unsafe {
+                let p = pb_0.add(i);
+                add_stat(p, &b_1[i]);
+                add_stat(p, &b_2[i]);
+                add_stat(p, &b_3[i]);
+            }
+        }
+
+        (CachedHistogram::from_bins(a_0), CachedHistogram::from_bins(b_0))
     }
 }
 

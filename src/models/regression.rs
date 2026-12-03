@@ -196,7 +196,41 @@ impl PKBoostRegressor {
             return Err("Empty data".to_string());
         }
         let n_features = x.ncols();
+        if n_features == 0 {
+            return Err("Input data must contain at least one feature".to_string());
+        }
+        if y.len() != n_samples {
+            return Err(format!(
+                "x has {} rows but y has {} labels",
+                n_samples,
+                y.len()
+            ));
+        }
         let y_slice = y.as_slice().ok_or("y must be contiguous")?;
+        if let Some((x_val, y_val)) = eval_set {
+            if x_val.ncols() != n_features {
+                return Err(format!(
+                    "validation data has {} features but training data has {}",
+                    x_val.ncols(),
+                    n_features
+                ));
+            }
+            if x_val.nrows() != y_val.len() {
+                return Err(format!(
+                    "validation data has {} rows but {} labels",
+                    x_val.nrows(),
+                    y_val.len()
+                ));
+            }
+            y_val.as_slice().ok_or("validation labels must be contiguous")?;
+        }
+
+        // A new fit replaces the previous ensemble and fitted bin edges.
+        self.trees.clear();
+        self.histogram_builder = None;
+        self.best_iteration = 0;
+        self.best_score = f64::INFINITY;
+        self.fitted = false;
 
         self.base_score = self.loss_fn.init_score(y_slice);
         let mut train_preds = vec![self.base_score; n_samples];

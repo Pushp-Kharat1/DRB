@@ -6,7 +6,7 @@
 - **MI Weight (Mutual Information)**: Guides splits toward informative features
 - **Entropy Calculation**: Measures information gain for minority classes
 - **Adaptive Weighting**: Auto-adjusts based on imbalance severity
-- **Implementation**: `OptimizedShannonLoss` in `src/loss.rs`
+- **Implementation**: `OptimizedShannonLoss` in `src/core/loss.rs`
 
 ### 2. Gradient Boosting
 - **Newton-Raphson Method**: Second-order optimization
@@ -18,13 +18,13 @@
 - **Quantile Binning**: Up to 32 bins per feature
 - **Fast Splitting**: O(bins × features) instead of O(samples × features)
 - **Missing Value Handling**: Median imputation
-- **Implementation**: `OptimizedHistogramBuilder` in `src/histogram_builder.rs`
+- **Implementation**: `OptimizedHistogramBuilder` in `src/data/histogram_builder.rs`
 
 ## Auto-Tuning Features
 
 ### 4. Automatic Hyperparameter Selection
 - **Dataset Profiling**: Analyzes size, imbalance, complexity
-- **Principled Tuning**: `auto_tune_principled()` in `src/auto_tuner.rs`
+- **Principled Tuning**: `auto_tune_principled()` in `src/training/auto_tuner.rs`
 - **Parameters Auto-Set**:
   - Learning rate (0.045-0.05)
   - Max depth (4-6)
@@ -59,7 +59,7 @@
 - **Rayon-Based**: Multi-threaded tree building
 - **Adaptive Thresholds**: Auto-detects CPU cores and RAM
 - **Smart Parallelism**: Only parallelizes when beneficial (n_features > 20 or n_samples > 5000)
-- **Implementation**: `src/adaptive_parallel.rs`
+- **Implementation**: `src/runtime/adaptive_parallel.rs`
 
 ### 10. Optimized Data Structures
 - **Transposed Data**: Column-major for cache efficiency
@@ -79,7 +79,7 @@
 - **Binary Decomposition**: N binary classifiers for N classes
 - **Parallel Training**: All classifiers train simultaneously
 - **Softmax Normalization**: Calibrated probability outputs
-- **Implementation**: `src/multiclass.rs`
+- **Implementation**: `src/models/multiclass.rs`
 
 ### 13. Per-Class Auto-Tuning
 - **Independent Tuning**: Each binary task auto-configures
@@ -108,7 +108,7 @@
 - **K-Means Clustering**: Divides data into partitions
 - **Specialist Models**: One PKBoost per partition
 - **SimSIMD Integration**: SIMD-accelerated distance calculations
-- **Implementation**: `src/partitioned_classifier.rs`
+- **Implementation**: `src/models/partitioned_classifier.rs`
 
 ### 18. Drift Detection
 - **Per-Partition Tracking**: Error monitoring via EMA
@@ -128,7 +128,7 @@
 - **F1 Score**: Harmonic mean of precision/recall
 - **Macro-F1**: Unweighted average across classes
 - **Weighted-F1**: Sample-weighted average
-- **Implementation**: `src/metrics.rs`
+- **Implementation**: `src/metrics/metrics.rs`
 
 ### 21. Threshold Optimization
 - **Optimal Cutoff**: Finds best classification threshold
@@ -140,7 +140,7 @@
 - **Continuous Targets**: Supports regression tasks
 - **Huber Loss**: Robust to outliers
 - **MSE/MAE**: Standard regression losses
-- **Implementation**: `src/regression.rs`
+- **Implementation**: `src/models/regression.rs`
 
 ### 23. Outlier Detection
 - **MAD-Based**: Median Absolute Deviation
@@ -150,7 +150,7 @@
 - **Robust Regression**: Combines MSE and MAE
 - **Outlier Resistance**: Less sensitive than squared loss
 - **Tunable Delta**: Adjustable transition point
-- **Implementation**: `src/huber_loss.rs`
+- **Implementation**: `src/core/huber_loss.rs`
 
 ### 25. Living Regressor
 - **Adaptive Regression**: Continuous learning under drift
@@ -158,12 +158,12 @@
 - **Heteroscedasticity Detection**: Variance change monitoring
 - **Residual Autocorrelation**: Temporal drift detection
 - **System State Tracking**: Model health monitoring
-- **Implementation**: `src/living_regressor.rs`
+- **Implementation**: `src/models/living_regressor.rs`
 
 ### 26. Constants Module
 - **Centralized Configuration**: Magic numbers in one place
 - **Maintainability**: Easy parameter tuning
-- **Implementation**: `src/constants.rs`
+- **Implementation**: `src/core/constants.rs`
 
 ### 27. Memory-Efficient Mode
 - **Batched Processing**: Handles large datasets
@@ -176,18 +176,18 @@
 - **Usage Tracking**: Monitors feature importance
 - **Dead Feature Detection**: Identifies unused features
 - **Tree Pruning**: Removes trees dependent on dead features
-- **Implementation**: `src/metabolism.rs`
+- **Implementation**: `src/runtime/metabolism.rs`
 
 ### 29. Adversarial Ensemble
 - **Vulnerability Scoring**: Detects model weaknesses
 - **Adaptive Retraining**: Triggers metamorphosis
-- **Implementation**: `src/adversarial.rs`
+- **Implementation**: `src/models/adversarial.rs`
 
 ### 30. Living Booster
 - **Dynamic Adaptation**: Continuous learning
 - **System State Monitoring**: Tracks model health
 - **Automatic Recovery**: Self-healing mechanisms
-- **Implementation**: `src/living_booster.rs`
+- **Implementation**: `src/models/living_booster.rs`
 
 ## Data Handling Features
 
@@ -266,7 +266,7 @@
 - **PyO3 Support**: Rust-Python bridge
 - **NumPy Compatible**: Array interface
 - **Scikit-Learn Style**: Familiar API
-- **Implementation**: `src/python_bindings.rs`
+- **Implementation**: `src/bindings/python_bindings.rs`
 
 ## Advanced Drift Features
 
@@ -276,14 +276,14 @@
 - **Variance Changes**: Heteroscedasticity scoring
 - **Drift Classification**: Systemic vs Localized vs Feature Shift
 - **Combined Drift Scoring**: Multi-factor drift assessment
-- **Implementation**: `DriftDiagnostics` in `src/living_regressor.rs`
+- **Implementation**: `DriftDiagnostics` in `src/models/living_regressor.rs`
 
 ### 44. Adaptive Metamorphosis Strategies
 - **Conservative**: Minimal changes, high stability
 - **DataAware**: Adapts to concept drift patterns
 - **FeatureAware**: Responds to feature distribution shifts
 - **Auto-Selection**: Chooses strategy based on drift analysis
-- **Implementation**: `MetamorphosisStrategy` in `src/living_booster.rs`
+- **Implementation**: `MetamorphosisStrategy` in `src/models/living_booster.rs`
 
 ### 45. Prediction Uncertainty
 - **Ensemble Variance**: Measures prediction confidence
@@ -300,7 +300,7 @@
 - **PyO3 Support**: Rust-Python bridge
 - **NumPy Compatible**: Array interface
 - **Scikit-Learn Style**: Familiar API
-- **Implementation**: `src/python_bindings.rs`
+- **Implementation**: `src/bindings/python_bindings.rs`
 
 ## Quick Feature Lookup
 

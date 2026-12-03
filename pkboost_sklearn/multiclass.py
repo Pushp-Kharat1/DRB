@@ -62,20 +62,27 @@ class PKBoostMultiClass(BaseEstimator, ClassifierMixin):
         
         self.n_features_in_ = X.shape[1]
         
-        # Create model
-        self._model = _PKBoostMultiClass(n_classes=self.n_classes)
-        
         # Prepare eval_set
         x_val, y_val = None, None
         if eval_set is not None:
             x_val, y_val = eval_set
             x_val = check_array(x_val, dtype=np.float64, order='C')
-            y_val = np.ascontiguousarray(y_val, dtype=np.float64)
+            y_val = np.asarray(y_val)
+            if not np.isin(y_val, self.classes_).all():
+                raise ValueError("eval_set labels must all appear in the training labels")
+            y_val = np.searchsorted(self.classes_, y_val).astype(np.float64)
+
+        # The Rust core uses contiguous class indices, while sklearn preserves
+        # the caller's original labels in classes_.
+        y_encoded = np.searchsorted(self.classes_, y).astype(np.float64)
+
+        # Create model after input validation and label encoding.
+        self._model = _PKBoostMultiClass(n_classes=self.n_classes)
         
         # Fit
         X = np.ascontiguousarray(X, dtype=np.float64)
-        y = np.ascontiguousarray(y, dtype=np.float64)
-        self._model.fit(X, y, x_val=x_val, y_val=y_val, verbose=self.verbose)
+        y_encoded = np.ascontiguousarray(y_encoded, dtype=np.float64)
+        self._model.fit(X, y_encoded, x_val=x_val, y_val=y_val, verbose=self.verbose)
         
         return self
     
@@ -97,7 +104,7 @@ class PKBoostMultiClass(BaseEstimator, ClassifierMixin):
         X = np.ascontiguousarray(X, dtype=np.float64)
         
         class_indices = self._model.predict(X)
-        return self.classes_[class_indices]
+        return self.classes_[np.asarray(class_indices, dtype=np.intp)]
     
     def predict_proba(self, X):
         """Predict class probabilities.

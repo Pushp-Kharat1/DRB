@@ -205,7 +205,10 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
                 subsample=self.subsample,
                 colsample_bytree=self.colsample_bytree,
                 scale_pos_weight=self.scale_pos_weight,
+                random_seed=self.random_state,
             )
+        if self.auto and self.random_state is not None:
+            self._model.set_random_seed(self.random_state)
         
         X = np.ascontiguousarray(X, dtype=np.float64)
         y = np.ascontiguousarray(y, dtype=np.float64)
