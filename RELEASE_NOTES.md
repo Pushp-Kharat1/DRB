@@ -78,6 +78,7 @@ This release resolves **GitHub Issue #13** and introduces a comprehensive suite 
 
 ## Source Layout
 
-- Reorganized the Rust files under src/ into indings/, core/, data/, kernels/, metrics/, models/, untime/, and 	raining/ according to responsibility.
+- Reorganized the Rust files under src/ into src/bindings/, src/core/, src/data/, src/kernels/, src/metrics/, src/models/, src/runtime/, and src/training/ according to responsibility.
 - Updated Rust module file paths and documentation references while preserving the existing public module names and re-exports.
 - Kept this as a structural change; training and prediction behavior was not intentionally changed.
+- Split the histogram accumulation primitives into src/kernels/histogram_scalar.rs and src/kernels/histogram_avx.rs, keeping the AVX runtime dispatch and scalar fallback behavior explicit.

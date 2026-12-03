@@ -224,6 +224,10 @@ pub mod auto_params;
 pub mod auto_tuner;
 #[path = "core/constants.rs"]
 pub mod constants;
+#[path = "kernels/histogram_scalar.rs"]
+mod histogram_scalar;
+#[path = "kernels/histogram_avx.rs"]
+mod histogram_avx;
 #[path = "kernels/entropy_table.rs"]
 pub mod entropy_table;
 // #[path = "runtime/fork_parallel.rs"]

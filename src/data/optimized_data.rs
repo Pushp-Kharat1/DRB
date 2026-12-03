@@ -1,5 +1,6 @@
 use ndarray::{Array2, ArrayView1, ArrayView2};
 use rayon::prelude::*;
+use crate::histogram_avx::{add_sample, add_stat};
 
 /// Map a stored bin value to a histogram slot.
 #[inline(always)]
@@ -11,74 +12,6 @@ fn bin_index(value: u8, max_bin: usize) -> usize {
 #[inline]
 fn saturate_bin(value: i32) -> u8 {
     value.clamp(0, 255) as u8
-}
-
-#[cfg(target_arch = "x86_64")]
-#[inline]
-#[target_feature(enable = "avx")]
-unsafe fn add_stat_avx(dest: *mut [f64; 4], stat: &[f64; 4]) {
-    use std::arch::x86_64::*;
-    let v_st = _mm256_loadu_pd(stat.as_ptr());
-    let v_cur = _mm256_loadu_pd(dest as *const f64);
-    _mm256_storeu_pd(dest as *mut f64, _mm256_add_pd(v_cur, v_st));
-}
-
-#[cfg(target_arch = "x86_64")]
-#[inline(always)]
-unsafe fn add_stat(dest: *mut [f64; 4], stat: &[f64; 4]) {
-    if std::is_x86_feature_detected!("avx") {
-        add_stat_avx(dest, stat);
-    } else {
-        let d = &mut *dest;
-        d[0] += stat[0];
-        d[1] += stat[1];
-        d[2] += stat[2];
-        d[3] += stat[3];
-    }
-}
-
-#[cfg(not(target_arch = "x86_64"))]
-#[inline(always)]
-unsafe fn add_stat(dest: *mut [f64; 4], stat: &[f64; 4]) {
-    let d = &mut *dest;
-    d[0] += stat[0];
-    d[1] += stat[1];
-    d[2] += stat[2];
-    d[3] += stat[3];
-}
-
-#[cfg(target_arch = "x86_64")]
-#[inline]
-#[target_feature(enable = "avx")]
-unsafe fn add_sample_avx_impl(dest: *mut [f64; 4], g: f64, h: f64, y: f64) {
-    use std::arch::x86_64::*;
-    let v_st = _mm256_set_pd(1.0, y, h, g);
-    let v_cur = _mm256_loadu_pd(dest as *const f64);
-    _mm256_storeu_pd(dest as *mut f64, _mm256_add_pd(v_cur, v_st));
-}
-
-#[cfg(target_arch = "x86_64")]
-#[inline(always)]
-unsafe fn add_sample_avx(dest: *mut [f64; 4], g: f64, h: f64, y: f64) {
-    if std::is_x86_feature_detected!("avx") {
-        add_sample_avx_impl(dest, g, h, y);
-    } else {
-        let d = &mut *dest;
-        d[0] += g;
-        d[1] += h;
-        d[2] += y;
-        d[3] += 1.0;
-    }
-}
-
-#[cfg(not(target_arch = "x86_64"))]
-#[inline(always)]
-unsafe fn add_sample_avx(dest: *mut [f64; 4], g: f64, h: f64, y: f64) {
-    let d = &mut *dest;
-    d[0] += g;
-    d[1] += h;
-    d[2] += y;
-    d[3] += 1.0;
 }
 
 /// In-place gather per-sample `[grad, hess, y, 1.0]` into a pre-allocated/pooled buffer.
@@ -370,20 +303,20 @@ impl TransposedData {
                 let bin6 = bin_index(*p_feats.add(idx6), max_bin);
                 let bin7 = bin_index(*p_feats.add(idx7), max_bin);
 
-                add_sample_avx(p_bins_0.add(bin0), *p_grad.add(idx0), *p_hess.add(idx0), *p_y.add(idx0));
-                add_sample_avx(p_bins_1.add(bin1), *p_grad.add(idx1), *p_hess.add(idx1), *p_y.add(idx1));
-                add_sample_avx(p_bins_2.add(bin2), *p_grad.add(idx2), *p_hess.add(idx2), *p_y.add(idx2));
-                add_sample_avx(p_bins_3.add(bin3), *p_grad.add(idx3), *p_hess.add(idx3), *p_y.add(idx3));
-                add_sample_avx(p_bins_0.add(bin4), *p_grad.add(idx4), *p_hess.add(idx4), *p_y.add(idx4));
-                add_sample_avx(p_bins_1.add(bin5), *p_grad.add(idx5), *p_hess.add(idx5), *p_y.add(idx5));
-                add_sample_avx(p_bins_2.add(bin6), *p_grad.add(idx6), *p_hess.add(idx6), *p_y.add(idx6));
-                add_sample_avx(p_bins_3.add(bin7), *p_grad.add(idx7), *p_hess.add(idx7), *p_y.add(idx7));
+                add_sample(p_bins_0.add(bin0), *p_grad.add(idx0), *p_hess.add(idx0), *p_y.add(idx0));
+                add_sample(p_bins_1.add(bin1), *p_grad.add(idx1), *p_hess.add(idx1), *p_y.add(idx1));
+                add_sample(p_bins_2.add(bin2), *p_grad.add(idx2), *p_hess.add(idx2), *p_y.add(idx2));
+                add_sample(p_bins_3.add(bin3), *p_grad.add(idx3), *p_hess.add(idx3), *p_y.add(idx3));
+                add_sample(p_bins_0.add(bin4), *p_grad.add(idx4), *p_hess.add(idx4), *p_y.add(idx4));
+                add_sample(p_bins_1.add(bin5), *p_grad.add(idx5), *p_hess.add(idx5), *p_y.add(idx5));
+                add_sample(p_bins_2.add(bin6), *p_grad.add(idx6), *p_hess.add(idx6), *p_y.add(idx6));
+                add_sample(p_bins_3.add(bin7), *p_grad.add(idx7), *p_hess.add(idx7), *p_y.add(idx7));
             }
         }
         for &idx in chunks.remainder() {
             unsafe {
                 let bin = bin_index(*p_feats.add(idx), max_bin);
-                add_sample_avx(p_bins_0.add(bin), *p_grad.add(idx), *p_hess.add(idx), *p_y.add(idx));
+                add_sample(p_bins_0.add(bin), *p_grad.add(idx), *p_hess.add(idx), *p_y.add(idx));
             }
         }
 
