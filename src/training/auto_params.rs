@@ -3,16 +3,16 @@ use crate::tree::TreeParams;
 pub struct DataStats {
     pub n_rows: usize,
     pub n_cols: usize,
-    pub pos_ratio: f64,          // positives / total
-    pub missing_rate: f64,       // NaN / total cells
-    pub max_cat_cards: usize,    // highest #unique in any cat column
+    pub pos_ratio: f64,       // positives / total
+    pub missing_rate: f64,    // NaN / total cells
+    pub max_cat_cards: usize, // highest #unique in any cat column
 }
 
 impl DataStats {
     pub fn from_slices(
         n_rows: usize,
         n_cols: usize,
-        pos: usize, 
+        pos: usize,
         missing: usize,
         max_card: usize,
     ) -> Self {

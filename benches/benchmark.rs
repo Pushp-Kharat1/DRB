@@ -15,7 +15,10 @@ struct BenchmarkResult {
 }
 
 fn generate_dataset(n_samples: usize, n_features: usize) -> (Array2<f64>, Array1<f64>) {
-    println!("Generating synthetic data: {} rows x {} features...", n_samples, n_features);
+    println!(
+        "Generating synthetic data: {} rows x {} features...",
+        n_samples, n_features
+    );
     let t0 = Instant::now();
 
     // Fast pseudo-random generation using 64-bit LCG
@@ -34,7 +37,11 @@ fn generate_dataset(n_samples: usize, n_features: usize) -> (Array2<f64>, Array1
     let y = Array1::from_shape_fn(n_samples, |i| {
         // ~20% positive class based on first 3 features
         let s = x[[i, 0]] + x[[i, 1]] * 0.5 - x[[i, 2]] * 0.8;
-        if s > 0.84 { 1.0 } else { 0.0 }
+        if s > 0.84 {
+            1.0
+        } else {
+            0.0
+        }
     });
 
     let pos_ratio = y.iter().filter(|&&v| v > 0.5).count() as f64 / n_samples as f64;
@@ -82,7 +89,9 @@ fn run_single_benchmark(
 
     println!("Starting model training...");
     let t_fit_start = Instant::now();
-    model.fit(x.view(), y.view(), None, false).expect("Training failed");
+    model
+        .fit(x.view(), y.view(), None, false)
+        .expect("Training failed");
     let fit_duration = t_fit_start.elapsed().as_secs_f64();
 
     if profile {
@@ -94,7 +103,10 @@ fn run_single_benchmark(
     let sample_trees_per_sec = (n_samples as f64 * n_trees as f64) / fit_duration;
     let rows_per_sec = n_samples as f64 / fit_duration;
 
-    println!("Testing predict_proba on {} samples...", n_samples.min(100_000));
+    println!(
+        "Testing predict_proba on {} samples...",
+        n_samples.min(100_000)
+    );
     let test_samples = n_samples.min(100_000);
     let x_test = x.slice(ndarray::s![0..test_samples, ..]);
     let t_pred_start = Instant::now();
@@ -104,8 +116,16 @@ fn run_single_benchmark(
     println!("\nRESULTS:");
     println!("  Total fit time: {:.3}s", fit_duration);
     println!("  Per-tree time : {:.2} ms/tree", ms_per_tree);
-    println!("  Throughput    : {:>11.0} sample-trees/sec ({:>9.0} rows/s)", sample_trees_per_sec, rows_per_sec);
-    println!("  Predict ({}k) : {:.3}s ({:>9.0} rows/s)", test_samples / 1000, pred_duration, test_samples as f64 / pred_duration);
+    println!(
+        "  Throughput    : {:>11.0} sample-trees/sec ({:>9.0} rows/s)",
+        sample_trees_per_sec, rows_per_sec
+    );
+    println!(
+        "  Predict ({}k) : {:.3}s ({:>9.0} rows/s)",
+        test_samples / 1000,
+        pred_duration,
+        test_samples as f64 / pred_duration
+    );
 
     BenchmarkResult {
         n_samples,
@@ -126,7 +146,10 @@ fn main() {
 
     let num_cpus = num_cpus::get();
     let num_threads = rayon::current_num_threads();
-    println!("Hardware: {} physical CPUs, {} Rayon worker threads", num_cpus, num_threads);
+    println!(
+        "Hardware: {} physical CPUs, {} Rayon worker threads",
+        num_cpus, num_threads
+    );
 
     // Warmup
     println!("\n--- WARMUP PHASE ---");
@@ -164,11 +187,17 @@ fn main() {
     println!("{}", "-".repeat(75));
     let ratio = res_1m.fit_duration_secs / res_200k.fit_duration_secs;
     println!("Data Scaling Factor : 5.00x (200k -> 1M rows)");
-    println!("Time Scaling Factor : {:.2}x ({:.2}s -> {:.2}s)", ratio, res_200k.fit_duration_secs, res_1m.fit_duration_secs);
+    println!(
+        "Time Scaling Factor : {:.2}x ({:.2}s -> {:.2}s)",
+        ratio, res_200k.fit_duration_secs, res_1m.fit_duration_secs
+    );
     if ratio <= 5.5 {
         println!("Cache Scaling Status: Near-Linear O(N) scaling verified.");
     } else {
-        println!("Cache Scaling Status: Sub-optimal scaling (super-linear blowup: {:.2}x).", ratio);
+        println!(
+            "Cache Scaling Status: Sub-optimal scaling (super-linear blowup: {:.2}x).",
+            ratio
+        );
     }
     println!("{}", "=".repeat(75));
 }

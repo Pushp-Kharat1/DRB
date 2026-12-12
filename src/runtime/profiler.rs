@@ -74,7 +74,11 @@ pub fn is_enabled() -> bool {
 
 #[inline(always)]
 pub fn profile_start() -> Option<Instant> {
-    if is_enabled() { Some(Instant::now()) } else { None }
+    if is_enabled() {
+        Some(Instant::now())
+    } else {
+        None
+    }
 }
 
 #[inline(always)]
@@ -96,20 +100,41 @@ pub fn print_profiling_report(n_trees: usize) {
     println!("\n===============================================================================");
     println!("                         PKBOOST EXECUTION PROFILER                            ");
     println!("===============================================================================");
-    println!("Whole-fit wall time: {:.4}s | Tree-fit wall time: {:.4}s | Prediction updates: {:.4}s", fit_wall, tree_fit, predict);
+    println!(
+        "Whole-fit wall time: {:.4}s | Tree-fit wall time: {:.4}s | Prediction updates: {:.4}s",
+        fit_wall, tree_fit, predict
+    );
     println!("Worker/call elapsed below can overlap; do not sum as wall time.");
-    println!("{:<35} | {:>10} | {:>12}", "Stage work (non-additive)", "Total (s)", "ms / tree");
+    println!(
+        "{:<35} | {:>10} | {:>12}",
+        "Stage work (non-additive)", "Total (s)", "ms / tree"
+    );
     println!("-------------------------------------------------------------------------------");
-    println!("{:<35} | {:>9.4}s | {:>12} | {:>8}", "[Setup] Quantile Edge Finding", hb_fit, "-", "-");
-    println!("{:<35} | {:>9.4}s | {:>12} | {:>8}", "[Setup] Columnar u8 Transform", hb_transform, "-", "-");
+    println!(
+        "{:<35} | {:>9.4}s | {:>12} | {:>8}",
+        "[Setup] Quantile Edge Finding", hb_fit, "-", "-"
+    );
+    println!(
+        "{:<35} | {:>9.4}s | {:>12} | {:>8}",
+        "[Setup] Columnar u8 Transform", hb_transform, "-", "-"
+    );
     println!("-------------------------------------------------------------------------------");
 
     for (name, counter) in [
         ("Gradients / Hessians", &GLOBAL_PROFILER.loss_ns),
         ("Histogram construction", &GLOBAL_PROFILER.hist_build_ns),
-        ("Histogram node-stat gather", &GLOBAL_PROFILER.hist_gather_ns),
-        ("Histogram root wrapper (inclusive)", &GLOBAL_PROFILER.root_hist_ns),
-        ("Histogram sibling subtraction", &GLOBAL_PROFILER.hist_sub_ns),
+        (
+            "Histogram node-stat gather",
+            &GLOBAL_PROFILER.hist_gather_ns,
+        ),
+        (
+            "Histogram root wrapper (inclusive)",
+            &GLOBAL_PROFILER.root_hist_ns,
+        ),
+        (
+            "Histogram sibling subtraction",
+            &GLOBAL_PROFILER.hist_sub_ns,
+        ),
         ("Split evaluation", &GLOBAL_PROFILER.split_find_ns),
         ("Row partitioning", &GLOBAL_PROFILER.partition_ns),
         ("Tree leaf assignment", &GLOBAL_PROFILER.leaf_assign_ns),
@@ -117,10 +142,20 @@ pub fn print_profiling_report(n_trees: usize) {
         ("Prediction update", &GLOBAL_PROFILER.pred_update_ns),
         ("Subsampling", &GLOBAL_PROFILER.subsample_ns),
     ] {
-        println!("{:<35} | {:>9.4}s | {:>9.2} ms", name, to_secs(counter), to_ms(counter));
+        println!(
+            "{:<35} | {:>9.4}s | {:>9.2} ms",
+            name,
+            to_secs(counter),
+            to_ms(counter)
+        );
     }
-    println!("{:<35} | {:>9.4}s | {:>12}", "Histogram edge fitting", hb_fit, "-");
-    println!("{:<35} | {:>9.4}s | {:>12}", "Histogram transform", hb_transform, "-");
+    println!(
+        "{:<35} | {:>9.4}s | {:>12}",
+        "Histogram edge fitting", hb_fit, "-"
+    );
+    println!(
+        "{:<35} | {:>9.4}s | {:>12}",
+        "Histogram transform", hb_transform, "-"
+    );
     println!("===============================================================================\n");
 }
-

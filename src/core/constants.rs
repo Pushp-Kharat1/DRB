@@ -1,34 +1,34 @@
 // Constants for PKBoost - extracted magic numbers for maintainability
 
 // Metamorphosis thresholds
-pub const METAMORPHOSIS_PERFORMANCE_THRESHOLD: f64 = 0.98;  // 2% degradation allowed
-pub const METAMORPHOSIS_ROLLBACK_TOLERANCE: f64 = 1.02;     // 2% degradation before rollback
+pub const METAMORPHOSIS_PERFORMANCE_THRESHOLD: f64 = 0.98; // 2% degradation allowed
+pub const METAMORPHOSIS_ROLLBACK_TOLERANCE: f64 = 1.02; // 2% degradation before rollback
 
 // Vulnerability detection
-pub const VULNERABILITY_ERROR_THRESHOLD: f64 = 0.2;         // 20% error threshold
-pub const VULNERABILITY_EMA_ALPHA: f64 = 0.1;               // EMA smoothing factor
+pub const VULNERABILITY_ERROR_THRESHOLD: f64 = 0.2; // 20% error threshold
+pub const VULNERABILITY_EMA_ALPHA: f64 = 0.1; // EMA smoothing factor
 
 // Drift sensitivity thresholds
-pub const BASE_DEGRADATION_THRESHOLD: f64 = 0.10;           // 10% base degradation
-pub const NOISY_DATA_THRESHOLD_MULTIPLIER: f64 = 1.5;       // 15% for noisy data
-pub const NOISE_DETECTION_MULTIPLIER: f64 = 2.0;            // Vuln > 2x baseline = noisy
+pub const BASE_DEGRADATION_THRESHOLD: f64 = 0.10; // 10% base degradation
+pub const NOISY_DATA_THRESHOLD_MULTIPLIER: f64 = 1.5; // 15% for noisy data
+pub const NOISE_DETECTION_MULTIPLIER: f64 = 2.0; // Vuln > 2x baseline = noisy
 
 // Weighted RMSE
-pub const RMSE_WEIGHT_RECENT: f64 = 0.5;                    // Most recent weight
-pub const RMSE_WEIGHT_MIDDLE: f64 = 0.3;                    // Middle weight
-pub const RMSE_WEIGHT_OLDEST: f64 = 0.2;                    // Oldest weight
+pub const RMSE_WEIGHT_RECENT: f64 = 0.5; // Most recent weight
+pub const RMSE_WEIGHT_MIDDLE: f64 = 0.3; // Middle weight
+pub const RMSE_WEIGHT_OLDEST: f64 = 0.2; // Oldest weight
 
 // Feature metabolism
-pub const FEATURE_DEAD_USAGE_THRESHOLD: f64 = 0.01;         // <1% usage = dead
-pub const FEATURE_DRIFT_THRESHOLD: f64 = 0.2;               // 20% distribution shift
+pub const FEATURE_DEAD_USAGE_THRESHOLD: f64 = 0.01; // <1% usage = dead
+pub const FEATURE_DRIFT_THRESHOLD: f64 = 0.2; // 20% distribution shift
 
 // Tree building
-pub const DEPTH_DECAY_RATE: f64 = 0.1;                      // MI weight decay per depth
-pub const MIN_VALIDATION_SIZE: usize = 500;                 // Minimum samples for validation
+pub const DEPTH_DECAY_RATE: f64 = 0.1; // MI weight decay per depth
+pub const MIN_VALIDATION_SIZE: usize = 500; // Minimum samples for validation
 
 // Gradient monitoring
-pub const GRADIENT_WARNING_THRESHOLD: f64 = 1000.0;         // Warn on large gradients
-pub const GRADIENT_CRITICAL_THRESHOLD: f64 = 5000.0;        // Stop on gradient explosion
+pub const GRADIENT_WARNING_THRESHOLD: f64 = 1000.0; // Warn on large gradients
+pub const GRADIENT_CRITICAL_THRESHOLD: f64 = 5000.0; // Stop on gradient explosion
 
 // Buffer sizing
 pub const SMALL_BUFFER_THRESHOLD: usize = 2000;

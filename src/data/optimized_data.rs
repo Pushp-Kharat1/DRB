@@ -1,6 +1,6 @@
+use crate::histogram_avx::{add_sample, add_stat};
 use ndarray::{Array2, ArrayView1, ArrayView2};
 use rayon::prelude::*;
-use crate::histogram_avx::{add_sample, add_stat};
 
 /// Map a stored bin value to a histogram slot.
 #[inline(always)]
@@ -22,6 +22,7 @@ pub fn gather_node_stats_into(
     y: &[f64],
     out: &mut Vec<[f64; 4]>,
 ) {
+    #[cfg(not(feature = "codex-skip-index-validation"))]
     if let Some(&max_idx) = indices.iter().max() {
         assert!(
             max_idx < grad.len() && max_idx < hess.len() && max_idx < y.len(),
@@ -55,6 +56,7 @@ pub fn gather_node_stats_par_into(
     y: &[f64],
     out: &mut Vec<[f64; 4]>,
 ) {
+    #[cfg(not(feature = "codex-skip-index-validation"))]
     if let Some(&max_idx) = indices.iter().max() {
         assert!(
             max_idx < grad.len() && max_idx < hess.len() && max_idx < y.len(),
@@ -119,6 +121,7 @@ pub fn gather_node_stats_par(
 
 #[cold]
 #[inline(never)]
+#[cfg(not(feature = "codex-skip-index-validation"))]
 fn invalid_sample_index(idx: usize, n_samples: usize) -> ! {
     panic!("Invalid sample index found: {idx} >= n_samples ({n_samples})")
 }
@@ -260,6 +263,7 @@ impl TransposedData {
 
         let max_bin = n_bins - 1;
 
+        #[cfg(not(feature = "codex-skip-index-validation"))]
         if let Some(&max_idx) = indices.iter().max() {
             if max_idx >= self.n_samples {
                 invalid_sample_index(max_idx, self.n_samples);
@@ -303,20 +307,65 @@ impl TransposedData {
                 let bin6 = bin_index(*p_feats.add(idx6), max_bin);
                 let bin7 = bin_index(*p_feats.add(idx7), max_bin);
 
-                add_sample(p_bins_0.add(bin0), *p_grad.add(idx0), *p_hess.add(idx0), *p_y.add(idx0));
-                add_sample(p_bins_1.add(bin1), *p_grad.add(idx1), *p_hess.add(idx1), *p_y.add(idx1));
-                add_sample(p_bins_2.add(bin2), *p_grad.add(idx2), *p_hess.add(idx2), *p_y.add(idx2));
-                add_sample(p_bins_3.add(bin3), *p_grad.add(idx3), *p_hess.add(idx3), *p_y.add(idx3));
-                add_sample(p_bins_0.add(bin4), *p_grad.add(idx4), *p_hess.add(idx4), *p_y.add(idx4));
-                add_sample(p_bins_1.add(bin5), *p_grad.add(idx5), *p_hess.add(idx5), *p_y.add(idx5));
-                add_sample(p_bins_2.add(bin6), *p_grad.add(idx6), *p_hess.add(idx6), *p_y.add(idx6));
-                add_sample(p_bins_3.add(bin7), *p_grad.add(idx7), *p_hess.add(idx7), *p_y.add(idx7));
+                add_sample(
+                    p_bins_0.add(bin0),
+                    *p_grad.add(idx0),
+                    *p_hess.add(idx0),
+                    *p_y.add(idx0),
+                );
+                add_sample(
+                    p_bins_1.add(bin1),
+                    *p_grad.add(idx1),
+                    *p_hess.add(idx1),
+                    *p_y.add(idx1),
+                );
+                add_sample(
+                    p_bins_2.add(bin2),
+                    *p_grad.add(idx2),
+                    *p_hess.add(idx2),
+                    *p_y.add(idx2),
+                );
+                add_sample(
+                    p_bins_3.add(bin3),
+                    *p_grad.add(idx3),
+                    *p_hess.add(idx3),
+                    *p_y.add(idx3),
+                );
+                add_sample(
+                    p_bins_0.add(bin4),
+                    *p_grad.add(idx4),
+                    *p_hess.add(idx4),
+                    *p_y.add(idx4),
+                );
+                add_sample(
+                    p_bins_1.add(bin5),
+                    *p_grad.add(idx5),
+                    *p_hess.add(idx5),
+                    *p_y.add(idx5),
+                );
+                add_sample(
+                    p_bins_2.add(bin6),
+                    *p_grad.add(idx6),
+                    *p_hess.add(idx6),
+                    *p_y.add(idx6),
+                );
+                add_sample(
+                    p_bins_3.add(bin7),
+                    *p_grad.add(idx7),
+                    *p_hess.add(idx7),
+                    *p_y.add(idx7),
+                );
             }
         }
         for &idx in chunks.remainder() {
             unsafe {
                 let bin = bin_index(*p_feats.add(idx), max_bin);
-                add_sample(p_bins_0.add(bin), *p_grad.add(idx), *p_hess.add(idx), *p_y.add(idx));
+                add_sample(
+                    p_bins_0.add(bin),
+                    *p_grad.add(idx),
+                    *p_hess.add(idx),
+                    *p_y.add(idx),
+                );
             }
         }
 
@@ -363,6 +412,7 @@ impl TransposedData {
         assert_eq!(feature_values.len(), self.n_samples);
         let max_bin = n_bins - 1;
 
+        #[cfg(not(feature = "codex-skip-index-validation"))]
         if let Some(&max_idx) = indices.iter().max() {
             if max_idx >= self.n_samples {
                 invalid_sample_index(max_idx, self.n_samples);
@@ -462,6 +512,7 @@ impl TransposedData {
         let max_bin_a = n_bins_a - 1;
         let max_bin_b = n_bins_b - 1;
 
+        #[cfg(not(feature = "codex-skip-index-validation"))]
         if let Some(&max_idx) = indices.iter().max() {
             if max_idx >= self.n_samples {
                 invalid_sample_index(max_idx, self.n_samples);
@@ -579,7 +630,10 @@ impl TransposedData {
             }
         }
 
-        (CachedHistogram::from_bins(a_0), CachedHistogram::from_bins(b_0))
+        (
+            CachedHistogram::from_bins(a_0),
+            CachedHistogram::from_bins(b_0),
+        )
     }
 }
 
@@ -648,12 +702,7 @@ impl CachedHistogram {
         for i in 0..n {
             let s = self_slice[i];
             let o = other_slice[i];
-            out[i] = [
-                s[0] - o[0],
-                s[1] - o[1],
-                s[2] - o[2],
-                s[3] - o[3],
-            ];
+            out[i] = [s[0] - o[0], s[1] - o[1], s[2] - o[2], s[3] - o[3]];
         }
 
         Self { bins: out }
@@ -777,8 +826,14 @@ mod tests {
             &ones.view(),
             3,
         );
-        assert_eq!(hist.bins.iter().map(|b| b[0]).collect::<Vec<_>>(), vec![1001.0, 100.0, 10.0]);
-        assert_eq!(hist.bins.iter().map(|b| b[3]).collect::<Vec<_>>(), vec![2.0, 1.0, 1.0]);
+        assert_eq!(
+            hist.bins.iter().map(|b| b[0]).collect::<Vec<_>>(),
+            vec![1001.0, 100.0, 10.0]
+        );
+        assert_eq!(
+            hist.bins.iter().map(|b| b[3]).collect::<Vec<_>>(),
+            vec![2.0, 1.0, 1.0]
+        );
     }
 
     #[test]
@@ -789,7 +844,10 @@ mod tests {
         assert!(t.get_feature_values(4).is_empty());
         let e = Array1::<f64>::zeros(0);
         let hist = t.build_histogram_vectorized(2, &[], &e.view(), &e.view(), &e.view(), 4);
-        assert_eq!(hist.bins.iter().map(|b| b[3]).collect::<Vec<_>>(), vec![0.0; 4]);
+        assert_eq!(
+            hist.bins.iter().map(|b| b[3]).collect::<Vec<_>>(),
+            vec![0.0; 4]
+        );
     }
 
     #[test]
@@ -850,10 +908,7 @@ mod tests {
             let r = std::panic::catch_unwind(|| {
                 CachedHistogram::new(g, h, y, c);
             });
-            assert!(
-                r.is_err(),
-                "mismatch field={field} was accepted"
-            );
+            assert!(r.is_err(), "mismatch field={field} was accepted");
         }
     }
 
@@ -879,7 +934,10 @@ mod tests {
             &ones.view(),
             3,
         );
-        assert_eq!(h0.bins.iter().map(|b| b[3]).collect::<Vec<_>>(), vec![2.0, 0.0, 1.0]);
+        assert_eq!(
+            h0.bins.iter().map(|b| b[3]).collect::<Vec<_>>(),
+            vec![2.0, 0.0, 1.0]
+        );
         let h1 = t.build_histogram_vectorized(
             1,
             &[0, 1, 2],
@@ -888,7 +946,10 @@ mod tests {
             &ones.view(),
             4,
         );
-        assert_eq!(h1.bins.iter().map(|b| b[3]).collect::<Vec<_>>(), vec![0.0, 0.0, 0.0, 3.0]);
+        assert_eq!(
+            h1.bins.iter().map(|b| b[3]).collect::<Vec<_>>(),
+            vec![0.0, 0.0, 0.0, 3.0]
+        );
     }
 
     fn random_case(

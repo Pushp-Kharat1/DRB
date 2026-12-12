@@ -3,9 +3,9 @@
 
 use crate::model::OptimizedPKBoostShannon;
 use ndarray::{Array1, Array2, ArrayView1, ArrayView2};
+use rand::{rngs::StdRng, SeedableRng};
 use rayon::prelude::*;
 use std::collections::HashMap;
-use rand::{rngs::StdRng, SeedableRng};
 
 #[derive(Debug, Clone, Copy)]
 pub enum TaskType {
@@ -88,7 +88,9 @@ impl PartitionedClassifier {
 
         // Initialize centroids randomly
         use rand::seq::SliceRandom;
-        let mut rng: StdRng = self.random_seed.map(StdRng::seed_from_u64)
+        let mut rng: StdRng = self
+            .random_seed
+            .map(StdRng::seed_from_u64)
             .unwrap_or_else(StdRng::from_entropy);
         let mut indices: Vec<usize> = (0..n_samples).collect();
         indices.shuffle(&mut rng);
@@ -171,7 +173,9 @@ impl PartitionedClassifier {
             PartitionMethod::Random => {
                 let n_features = x.ncols();
                 use rand::Rng;
-                let mut rng: StdRng = self.random_seed.map(StdRng::seed_from_u64)
+                let mut rng: StdRng = self
+                    .random_seed
+                    .map(StdRng::seed_from_u64)
                     .unwrap_or_else(StdRng::from_entropy);
                 self.centroids = (0..self.config.n_partitions)
                     .map(|_| (0..n_features).map(|_| rng.gen_range(-1.0..1.0)).collect())

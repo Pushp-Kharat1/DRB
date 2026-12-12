@@ -3,22 +3,56 @@ use ndarray::{Array2, ArrayView2, Axis};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// Controls how a value is mapped to the fitted edge array.
+///
+/// `Legacy` preserves the historical <=8 linear / >8 binary behavior for
+/// existing models. `ConsistentLowerBound` uses the linear convention for all
+/// edge counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BinConvention {
+    #[default]
+    Legacy,
+    ConsistentLowerBound,
+}
+
+fn legacy_bin_convention() -> BinConvention {
+    BinConvention::Legacy
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OptimizedHistogramBuilder {
     pub max_bins: usize,
     pub bin_edges: Vec<Vec<f64>>,
     pub n_bins_per_feature: Vec<usize>,
     pub medians: Vec<f64>,
+    #[serde(default = "legacy_bin_convention")]
+    pub bin_convention: BinConvention,
 }
 
 impl OptimizedHistogramBuilder {
     pub fn new(max_bins: usize) -> Self {
         Self {
-            max_bins,
+            // u8 stores bin ids in 0..=255. Clamp the configured number of
+            // bins here so every transform path agrees on its representable range.
+            max_bins: max_bins.clamp(1, 255),
             bin_edges: Vec::new(),
             n_bins_per_feature: Vec::new(),
             medians: Vec::new(),
+            // New fits use the consistent lower-bound convention. The serde
+            // default above remains Legacy so previously saved models retain
+            // their original prediction behavior.
+            #[cfg(feature = "codex-legacy-bin-convention")]
+            bin_convention: BinConvention::Legacy,
+            #[cfg(not(feature = "codex-legacy-bin-convention"))]
+            bin_convention: BinConvention::ConsistentLowerBound,
         }
+    }
+
+    /// Select the edge-to-bin mapping used by transforms.
+    pub fn with_bin_convention(mut self, convention: BinConvention) -> Self {
+        self.bin_convention = convention;
+        self
     }
 
     //  OPTIMIZATION 1: Fast median with approximate quantiles (10x faster)
@@ -55,6 +89,7 @@ impl OptimizedHistogramBuilder {
 
     /// Fit the histogram builder on input data (ArrayView2 - zero-copy from Python)
     pub fn fit(&mut self, x: ArrayView2<'_, f64>) -> &mut Self {
+        self.max_bins = self.max_bins.clamp(1, 255);
         if x.is_empty() {
             return self;
         }
@@ -212,7 +247,7 @@ impl OptimizedHistogramBuilder {
                     let n_edges = self.n_bins_per_feature[feature_idx];
 
                     let final_bin_idx = if n_edges > 0 {
-                        bin_idx.min(n_edges - 1)
+                        bin_idx.min(n_edges - 1).min(255)
                     } else {
                         0
                     };
@@ -231,9 +266,9 @@ impl OptimizedHistogramBuilder {
         let n_features = x.ncols();
 
         if n_samples == 0 || n_features == 0 {
-            return TransposedData::from_binned_transposed_u8(
-                Array2::<u8>::zeros((n_features, n_samples)),
-            );
+            return TransposedData::from_binned_transposed_u8(Array2::<u8>::zeros((
+                n_features, n_samples,
+            )));
         }
 
         let mut result = Array2::<u8>::zeros((n_features, n_samples));
@@ -246,7 +281,11 @@ impl OptimizedHistogramBuilder {
                 let edges = &self.bin_edges[feature_idx];
                 let median = self.medians[feature_idx];
                 let n_edges = self.n_bins_per_feature[feature_idx];
-                let max_bin = if n_edges > 0 { (n_edges - 1).min(255) as u8 } else { 0 };
+                let max_bin = if n_edges > 0 {
+                    (n_edges - 1).min(255) as u8
+                } else {
+                    0
+                };
 
                 let out_slice = out_row.as_slice_mut().unwrap();
                 let col = x.column(feature_idx);
@@ -256,14 +295,14 @@ impl OptimizedHistogramBuilder {
                         let val = slice[i];
                         let imputed = if val.is_nan() { median } else { val };
                         let b = self.find_bin_fast(edges, imputed);
-                        out_slice[i] = (b as u8).min(max_bin);
+                        out_slice[i] = b.min(max_bin as usize) as u8;
                     }
                 } else {
                     for i in 0..n_samples {
                         let val = col[i];
                         let imputed = if val.is_nan() { median } else { val };
                         let b = self.find_bin_fast(edges, imputed);
-                        out_slice[i] = (b as u8).min(max_bin);
+                        out_slice[i] = b.min(max_bin as usize) as u8;
                     }
                 }
             });
@@ -288,7 +327,7 @@ impl OptimizedHistogramBuilder {
                 let n_edges = self.n_bins_per_feature[feature_idx];
 
                 let final_bin_idx = if n_edges > 0 {
-                    bin_idx.min(n_edges - 1)
+                    bin_idx.min(n_edges - 1).min(255)
                 } else {
                     0
                 };
@@ -299,6 +338,7 @@ impl OptimizedHistogramBuilder {
 
     /// Batched transform for memory-constrained environments
     pub fn transform_batched(&self, x: ArrayView2<'_, f64>, batch_size: usize) -> Array2<i16> {
+        assert!(batch_size > 0, "batch_size must be greater than zero");
         let config = crate::adaptive_parallel::get_parallel_config();
         let n_samples = x.nrows();
 
@@ -306,7 +346,7 @@ impl OptimizedHistogramBuilder {
             let n_features = x.ncols();
             let mut result = Array2::<i16>::zeros((n_samples, n_features));
 
-            for (_batch_idx, chunk_start) in (0..n_samples).step_by(batch_size).enumerate() {
+            for chunk_start in (0..n_samples).step_by(batch_size) {
                 let chunk_end = (chunk_start + batch_size).min(n_samples);
                 let chunk = x.slice(ndarray::s![chunk_start..chunk_end, ..]);
                 let batch_result = self.transform(chunk);
@@ -324,12 +364,18 @@ impl OptimizedHistogramBuilder {
         }
     }
 
-    //  OPTIMIZATION 4: SIMD binary search (2x faster for large arrays)
-    // WHY: Standard binary search has branch mispredictions. SIMD is branchless.
     #[inline(always)]
     fn find_bin_fast(&self, edges: &[f64], value: f64) -> usize {
         if edges.is_empty() {
             return 0;
+        }
+
+        if self.bin_convention == BinConvention::ConsistentLowerBound {
+            return if edges.len() <= 8 {
+                Self::find_bin_linear(edges, value)
+            } else {
+                Self::find_bin_binary_consistent(edges, value)
+            };
         }
 
         // Linear search for tiny arrays (cache-friendly)
@@ -340,8 +386,8 @@ impl OptimizedHistogramBuilder {
                 .unwrap_or(edges.len() - 1);
         }
 
-        //  Branchless binary search (SIMD-friendly)
-        // WHY: No branch mispredictions = 2x faster on modern CPUs
+        // Legacy branchless binary search. Keep this exact behavior for old
+        // serialized models whose `bin_convention` field is absent.
         let mut base = 0usize;
         let mut size = edges.len();
 
@@ -356,6 +402,97 @@ impl OptimizedHistogramBuilder {
         }
 
         base.min(edges.len() - 1)
+    }
+
+    #[inline]
+    fn find_bin_linear(edges: &[f64], value: f64) -> usize {
+        if edges.is_empty() {
+            return 0;
+        }
+        edges
+            .iter()
+            .position(|&edge| edge >= value)
+            .unwrap_or(edges.len() - 1)
+    }
+
+    #[inline]
+    fn find_bin_binary_consistent(edges: &[f64], value: f64) -> usize {
+        if edges.is_empty() {
+            return 0;
+        }
+        edges
+            .partition_point(|&edge| edge < value)
+            .min(edges.len() - 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BinConvention, OptimizedHistogramBuilder};
+    use ndarray::Array2;
+
+    #[test]
+    fn new_builder_uses_build_selected_default_convention() {
+        let builder = OptimizedHistogramBuilder::new(32);
+        #[cfg(feature = "codex-legacy-bin-convention")]
+        assert_eq!(builder.bin_convention, BinConvention::Legacy);
+        #[cfg(not(feature = "codex-legacy-bin-convention"))]
+        assert_eq!(builder.bin_convention, BinConvention::ConsistentLowerBound);
+    }
+
+    #[test]
+    fn consistent_binary_search_matches_linear_reference_for_sorted_edges() {
+        // Deterministic property-style coverage without adding a test RNG.
+        let mut state = 0x9e37_79b9_u64;
+        for edge_count in 0..=96 {
+            let mut edges = Vec::with_capacity(edge_count);
+            let mut current = -500.0;
+            for _ in 0..edge_count {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                current += ((state >> 33) as u32 % 17 + 1) as f64 / 7.0;
+                edges.push(current);
+            }
+            for _ in 0..256 {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let value = -510.0 + ((state >> 32) as u32 % 4096) as f64 / 3.0;
+                assert_eq!(
+                    OptimizedHistogramBuilder::find_bin_linear(&edges, value),
+                    OptimizedHistogramBuilder::find_bin_binary_consistent(&edges, value),
+                    "edge_count={edge_count}, value={value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn absent_bin_convention_deserializes_as_legacy() {
+        let old_model =
+            r#"{"max_bins":32,"bin_edges":[[1.0,2.0]],"n_bins_per_feature":[2],"medians":[1.5]}"#;
+        let builder: OptimizedHistogramBuilder = serde_json::from_str(old_model).unwrap();
+        assert_eq!(builder.bin_convention, BinConvention::Legacy);
+        assert_eq!(
+            builder.find_bin_fast(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0], 2.0),
+            0
+        );
+    }
+
+    #[test]
+    fn consistent_convention_is_serialized_and_round_trips() {
+        let builder = OptimizedHistogramBuilder::new(300)
+            .with_bin_convention(BinConvention::ConsistentLowerBound);
+        assert_eq!(builder.max_bins, 255);
+        assert_eq!(OptimizedHistogramBuilder::new(0).max_bins, 1);
+        let encoded = serde_json::to_string(&builder).unwrap();
+        let decoded: OptimizedHistogramBuilder = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.bin_convention, BinConvention::ConsistentLowerBound);
+    }
+
+    #[test]
+    #[should_panic(expected = "batch_size must be greater than zero")]
+    fn transform_batched_rejects_zero_batch_size() {
+        let builder = OptimizedHistogramBuilder::new(8);
+        let x = Array2::<f64>::zeros((1, 1));
+        let _ = builder.transform_batched(x.view(), 0);
     }
 }
 

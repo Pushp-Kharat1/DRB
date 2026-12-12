@@ -43,9 +43,8 @@ impl AUCCalculator {
             self.sorted_indices = (0..n).collect();
         }
 
-        self.sorted_indices.sort_unstable_by(|&a, &b| {
-            y_scores[b].total_cmp(&y_scores[a])
-        });
+        self.sorted_indices
+            .sort_unstable_by(|&a, &b| y_scores[b].total_cmp(&y_scores[a]));
     }
 
     pub fn roc_auc(&self, y_true: &[f64]) -> f64 {
@@ -139,4 +138,70 @@ pub fn calculate_pr_auc(y_true: &[f64], y_scores: &[f64]) -> f64 {
     let mut calculator = AUCCalculator::new();
     calculator.prepare(y_scores);
     calculator.pr_auc(y_true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{calculate_pr_auc, calculate_roc_auc, AUCCalculator};
+
+    #[test]
+    fn shared_auc_ranking_preserves_tied_score_metrics() {
+        let labels = [1.0, 0.0, 1.0, 0.0];
+        let scores = [0.9, 0.9, 0.5, 0.1];
+
+        let mut calculator = AUCCalculator::new();
+        calculator.prepare(&scores);
+        let roc_auc = calculator.roc_auc(&labels);
+        let pr_auc = calculator.pr_auc(&labels);
+
+        assert!((roc_auc - 0.625).abs() < 1e-12);
+        assert!((pr_auc - (7.0 / 12.0)).abs() < 1e-12);
+        assert_eq!(roc_auc, calculate_roc_auc(&labels, &scores));
+        assert_eq!(pr_auc, calculate_pr_auc(&labels, &scores));
+    }
+
+    #[test]
+    fn shared_auc_ranking_preserves_degenerate_class_results() {
+        let scores = [0.8, 0.3, 0.3];
+        let mut calculator = AUCCalculator::new();
+        calculator.prepare(&scores);
+        assert_eq!(
+            (
+                calculator.roc_auc(&[1.0, 1.0, 1.0]),
+                calculator.pr_auc(&[1.0, 1.0, 1.0])
+            ),
+            (0.5, 1.0)
+        );
+        assert_eq!(
+            (
+                calculator.roc_auc(&[0.0, 0.0, 0.0]),
+                calculator.pr_auc(&[0.0, 0.0, 0.0])
+            ),
+            (0.5, 0.0)
+        );
+    }
+
+    #[test]
+    fn auc_calculator_reuses_buffers_without_reusing_old_score_order() {
+        let mut calculator = AUCCalculator::new();
+        let first_labels = [1.0, 0.0, 1.0, 0.0];
+        let first_scores = [0.9, 0.9, 0.5, 0.1];
+        calculator.prepare(&first_scores);
+        let first = (
+            calculator.roc_auc(&first_labels),
+            calculator.pr_auc(&first_labels),
+        );
+        assert_eq!(first.0, calculate_roc_auc(&first_labels, &first_scores));
+        assert_eq!(first.1, calculate_pr_auc(&first_labels, &first_scores));
+
+        let second_labels = [0.0, 1.0, 0.0, 1.0];
+        let second_scores = [0.1, 0.8, 0.8, 0.2];
+        calculator.prepare(&second_scores);
+        let second = (
+            calculator.roc_auc(&second_labels),
+            calculator.pr_auc(&second_labels),
+        );
+        assert_eq!(second.0, calculate_roc_auc(&second_labels, &second_scores));
+        assert_eq!(second.1, calculate_pr_auc(&second_labels, &second_scores));
+    }
 }

@@ -7,7 +7,7 @@ use crate::profiler::{add_time, profile_start, GLOBAL_PROFILER};
 use crate::{
     histogram_builder::OptimizedHistogramBuilder,
     loss::OptimizedShannonLoss,
-    metrics::{calculate_pr_auc, calculate_roc_auc},
+    metrics::AUCCalculator,
     optimized_data::TransposedData,
     tree::{OptimizedTreeShannon, TreeParams},
 };
@@ -378,7 +378,9 @@ impl OptimizedPKBoostShannon {
                     y_val.len()
                 ));
             }
-            y_val.as_slice().ok_or("validation labels must be contiguous")?;
+            y_val
+                .as_slice()
+                .ok_or("validation labels must be contiguous")?;
         }
 
         // `fit` starts a fresh training run. Warm-start behavior, if needed,
@@ -455,6 +457,7 @@ impl OptimizedPKBoostShannon {
         } else {
             (None, None)
         };
+        let mut val_auc_calculator = AUCCalculator::new();
 
         if verbose {
             println!("Histogram building complete. Starting boosting iterations...");
@@ -592,8 +595,9 @@ impl OptimizedPKBoostShannon {
                 // evaluate on validation set periodically (less frequent = faster)
                 if (iteration + 1) % 20 == 0 || iteration == 0 {
                     let val_probs = self.loss_fn.sigmoid(val_preds_ref);
-                    let val_roc = calculate_roc_auc(y_val_slice, &val_probs);
-                    let val_pr = calculate_pr_auc(y_val_slice, &val_probs); // PR-AUC better for imbalanced data
+                    val_auc_calculator.prepare(&val_probs);
+                    let val_roc = val_auc_calculator.roc_auc(y_val_slice);
+                    let val_pr = val_auc_calculator.pr_auc(y_val_slice);
 
                     // smooth metrics over last 3 evaluations to reduce noise
                     if self.metric_history.len() >= 3 {

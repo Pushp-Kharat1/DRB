@@ -177,7 +177,10 @@ impl PKBoostRegressor {
             ),
             RegressionLossType::Huber { .. } => {
                 let huber = self.huber_loss.as_ref().unwrap();
-                (huber.gradient(y_true, y_pred), huber.hessian(y_true, y_pred))
+                (
+                    huber.gradient(y_true, y_pred),
+                    huber.hessian(y_true, y_pred),
+                )
             }
             RegressionLossType::Poisson => PoissonLoss::gradient_hessian(y_true, y_pred),
         }
@@ -222,7 +225,9 @@ impl PKBoostRegressor {
                     y_val.len()
                 ));
             }
-            y_val.as_slice().ok_or("validation labels must be contiguous")?;
+            y_val
+                .as_slice()
+                .ok_or("validation labels must be contiguous")?;
         }
 
         // A new fit replaces the previous ensemble and fitted bin edges.

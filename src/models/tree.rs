@@ -11,7 +11,93 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::HashSet;
+#[cfg(feature = "codex-node-order-instrumentation")]
+use std::fs::{File, OpenOptions};
+#[cfg(feature = "codex-node-order-instrumentation")]
+use std::io::{BufWriter, Write};
+#[cfg(feature = "codex-node-order-instrumentation")]
+use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(feature = "codex-node-order-instrumentation")]
+use std::sync::{Mutex, OnceLock};
 
+#[cfg(feature = "codex-node-order-instrumentation")]
+static NODE_ORDER_EVENT: AtomicUsize = AtomicUsize::new(0);
+#[cfg(feature = "codex-node-order-instrumentation")]
+static NODE_ORDER_WRITER: OnceLock<Mutex<BufWriter<File>>> = OnceLock::new();
+
+#[cfg(feature = "codex-node-order-instrumentation")]
+fn record_node_index_order(node_id: usize, depth: usize, indices: &[usize]) {
+    if std::env::var_os("PKBOOST_INDEX_ORDER_CSV").is_none() {
+        return;
+    }
+
+    let writer = NODE_ORDER_WRITER.get_or_init(|| {
+        let path = std::env::var_os("PKBOOST_INDEX_ORDER_CSV")
+            .expect("PKBOOST_INDEX_ORDER_CSV disappeared during node profiling");
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .expect("could not create node-order CSV");
+        writeln!(file, "run_tag,event_id,node_id,depth,node_size,monotonic_steps,step_count,monotonic_fraction,mean_abs_gap,median_abs_gap")
+            .expect("could not write node-order CSV header");
+        Mutex::new(BufWriter::new(file))
+    });
+
+    let mut gaps = Vec::with_capacity(indices.len().saturating_sub(1));
+    let mut monotonic_steps = 0usize;
+    for pair in indices.windows(2) {
+        monotonic_steps += usize::from(pair[0] <= pair[1]);
+        gaps.push(pair[0].abs_diff(pair[1]));
+    }
+    let step_count = gaps.len();
+    let monotonic_fraction = if step_count == 0 {
+        1.0
+    } else {
+        monotonic_steps as f64 / step_count as f64
+    };
+    let mean_abs_gap = if step_count == 0 {
+        0.0
+    } else {
+        gaps.iter().map(|&gap| gap as f64).sum::<f64>() / step_count as f64
+    };
+    let median_abs_gap = if step_count == 0 {
+        0.0
+    } else {
+        let mid = step_count / 2;
+        let upper = *gaps.select_nth_unstable(mid).1;
+        if step_count % 2 == 1 {
+            upper as f64
+        } else {
+            let lower = *gaps[..mid]
+                .iter()
+                .max()
+                .expect("even gap set has lower half") as f64;
+            (lower + upper as f64) / 2.0
+        }
+    };
+    let run_tag = std::env::var("PKBOOST_INDEX_ORDER_TAG")
+        .unwrap_or_default()
+        .replace(',', "_");
+    let event_id = NODE_ORDER_EVENT.fetch_add(1, Ordering::Relaxed);
+    let mut output = writer.lock().expect("node-order writer mutex poisoned");
+    writeln!(
+        output,
+        "{run_tag},{event_id},{node_id},{depth},{},{monotonic_steps},{step_count},{monotonic_fraction:.8},{mean_abs_gap:.4},{median_abs_gap:.4}",
+        indices.len()
+    )
+    .expect("could not append node-order CSV row");
+}
+#[cfg(feature = "codex-node-order-instrumentation")]
+pub fn flush_node_order_profile() -> std::io::Result<()> {
+    if let Some(writer) = NODE_ORDER_WRITER.get() {
+        writer
+            .lock()
+            .expect("node-order writer mutex poisoned")
+            .flush()?;
+    }
+    Ok(())
+}
 #[derive(Debug, Clone, Copy)]
 pub struct HistSplitResult {
     pub best_gain: f64,
@@ -415,6 +501,8 @@ impl OptimizedTreeShannon {
         // Convert any leaf tasks remaining at max_depth into leaves
         let t_leaf = profile_start();
         for task in current_level {
+            #[cfg(feature = "codex-node-order-instrumentation")]
+            record_node_index_order(task.node_index, task.depth, &task.sample_indices);
             let (g_total, h_total) = task.histogram[0]
                 .bins
                 .iter()
@@ -441,14 +529,11 @@ impl OptimizedTreeShannon {
                         in_bag[i] = true;
                     }
                 }
-                out_preds
-                    .par_iter_mut()
-                    .enumerate()
-                    .for_each(|(i, pred)| {
-                        if !in_bag[i] {
-                            *pred = self.predict_from_transposed(transposed_data, i);
-                        }
-                    });
+                out_preds.par_iter_mut().enumerate().for_each(|(i, pred)| {
+                    if !in_bag[i] {
+                        *pred = self.predict_from_transposed(transposed_data, i);
+                    }
+                });
             }
         }
         add_time(&GLOBAL_PROFILER.oob_predict_ns, t_oob);
@@ -629,6 +714,8 @@ fn process_split_task(
     max_depth: usize,
     parallel_features: bool,
 ) -> NodeProcessResult {
+    #[cfg(feature = "codex-node-order-instrumentation")]
+    record_node_index_order(task.node_index, task.depth, &task.sample_indices);
     let n_samples = task.sample_indices.len();
     let precomputed = {
         let (g_total, h_total, y_total, n_total) = task.histogram[0]

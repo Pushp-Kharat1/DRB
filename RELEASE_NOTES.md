@@ -1,5 +1,25 @@
 # Release Notes - PKBoost v2.2.1
 
+## Unreleased engineering fixes
+
+- Benchmark-only chunk-parallel inference (1,024 and 4,096 rows per chunk) produced bit-identical probabilities and lower median latency in all 12 workload/seed cells on the i3-2100. The registered variance gate failed in 21 of 24 candidate cells, so production inference remains unchanged pending a controlled rerun.
+
+- Validation checkpoint evaluation now reuses one score ordering between ROC-AUC and PR-AUC, avoiding a duplicate score copy and sort at each checkpoint while preserving tied-score handling.
+
+- Benchmark-only fused inference candidate parallelized over rows while looping through trees inside each row. It produced bit-identical probabilities but failed the speed gate: across seeds, median fused/current ratios were 1.030–1.038, with 10/36 cells still high variance after 15 repetitions. No production inference change was made.
+
+- Inference baseline compared the real `predict_proba` API against existing chunked and 8,192-row batch APIs on 12/30-feature, 200k/1M-row models. Neither alternative cleared the speed gate: median latency ratios were 1.80–1.87× for chunked and 1.14–1.16× for batch, with high timing variance in 63/72 candidate cells after 15 repetitions. All outputs were bit-identical. This is a single-host benchmark; no inference code was changed.
+
+- Benchmark-only SIMT-style tiled CPU histogram experiment (256/1,024/4,096-row tiles) failed the pre-registered speed gate against the production pair builder on the i3-2100: after 15 repetitions, every tile-size/seed median was more than 2% slower in all 12 cells, while all candidate cells remained high variance. No production kernel change was made; the ignored local report contains the per-seed measurements.
+
+- Corrected the quantile-binner edge convention for new fits. The old implementation used a lower-bound search for up to eight edges, but a different boundary rule for larger edge arrays. New fits now use the same lower-bound convention for both paths.
+- Added a serialized `bin_convention` field. Models saved before this field existed deserialize as `legacy`, preserving their historical prediction mapping. New fits use the corrected convention; an explicit legacy mode remains available for compatibility checks.
+- Capped new binner configurations at 255 bins, clamped bin IDs before converting them to `u8`, and rejected `transform_batched(..., 0)` with a clear message.
+- Added deterministic property and compatibility tests for the edge search, old-model deserialization, convention serialization, and zero batch size.
+- Synthetic quality comparison across linear, nonlinear, and discrete 200k-row workloads found no PR-AUC or ROC-AUC decrease with corrected binning. Discrete data improved by about 0.00009 PR-AUC across all three seeds; linear and nonlinear metrics were unchanged. These results are synthetic and do not replace validation on application datasets.
+- Per-node index-order instrumentation found every observed training node remained monotonic across the six 200k/1M seeded fits. The ordered partition preserves input order, so node-reordering and feature-prefetch experiments are deferred.
+- The validation-scan ablation had a pooled median improvement of 2.58%, but timing variation exceeded the pre-registered 5% threshold in 11 of 12 variant cells. This is inconclusive; no validate-once production-path change has been made.
+
 ## Summary
 
 This release resolves **GitHub Issue #13** and introduces a comprehensive suite of hardware-aligned Tier-1 performance optimizations that dramatically accelerate model training and inference. Across 20,000 to 1,000,000 sample datasets, PKBoost now achieves up to a **5.27× speedup**, saturating all CPU execution ports with zero heap churn and near-linear $O(N)$ cache scaling.
@@ -82,3 +102,10 @@ This release resolves **GitHub Issue #13** and introduces a comprehensive suite 
 - Updated Rust module file paths and documentation references while preserving the existing public module names and re-exports.
 - Kept this as a structural change; training and prediction behavior was not intentionally changed.
 - Split the histogram accumulation primitives into src/kernels/histogram_scalar.rs and src/kernels/histogram_avx.rs, keeping the AVX runtime dispatch and scalar fallback behavior explicit.
+
+
+
+
+
+
+

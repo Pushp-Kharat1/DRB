@@ -53,7 +53,9 @@ impl MultiClassPKBoost {
                     y_val.len()
                 ));
             }
-            let y_val_slice = y_val.as_slice().ok_or("validation labels must be contiguous")?;
+            let y_val_slice = y_val
+                .as_slice()
+                .ok_or("validation labels must be contiguous")?;
             validate_class_indices(y_val_slice, self.n_classes, "validation")?;
         }
 
@@ -134,7 +136,9 @@ impl MultiClassPKBoost {
         for i in 0..n_samples {
             let row_sum: f64 = class_probs.iter().map(|scores| scores[i]).sum();
             if !row_sum.is_finite() || row_sum <= 0.0 {
-                return Err(format!("invalid one-vs-rest probability sum for sample {i}"));
+                return Err(format!(
+                    "invalid one-vs-rest probability sum for sample {i}"
+                ));
             }
             for (class_idx, scores) in class_probs.iter().enumerate() {
                 probs[[i, class_idx]] = scores[i] / row_sum;
@@ -164,11 +168,7 @@ impl MultiClassPKBoost {
 
 fn validate_class_indices(labels: &[f64], n_classes: usize, split: &str) -> Result<(), String> {
     for (index, &label) in labels.iter().enumerate() {
-        if !label.is_finite()
-            || label.fract() != 0.0
-            || label < 0.0
-            || label >= n_classes as f64
-        {
+        if !label.is_finite() || label.fract() != 0.0 || label < 0.0 || label >= n_classes as f64 {
             return Err(format!(
                 "{split} label at index {index} must be an integer in [0, {}), got {label}",
                 n_classes

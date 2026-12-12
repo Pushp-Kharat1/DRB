@@ -224,12 +224,12 @@ pub mod auto_params;
 pub mod auto_tuner;
 #[path = "core/constants.rs"]
 pub mod constants;
-#[path = "kernels/histogram_scalar.rs"]
-mod histogram_scalar;
-#[path = "kernels/histogram_avx.rs"]
-mod histogram_avx;
 #[path = "kernels/entropy_table.rs"]
 pub mod entropy_table;
+#[path = "kernels/histogram_avx.rs"]
+mod histogram_avx;
+#[path = "kernels/histogram_scalar.rs"]
+mod histogram_scalar;
 // #[path = "runtime/fork_parallel.rs"]
 // pub mod fork_parallel;
 #[path = "data/histogram_builder.rs"]
@@ -271,7 +271,7 @@ pub mod tree_regression;
 pub use adversarial::AdversarialEnsemble;
 pub use auto_params::{auto_params, AutoHyperParams, DataStats};
 pub use constants::*;
-pub use histogram_builder::OptimizedHistogramBuilder;
+pub use histogram_builder::{BinConvention, OptimizedHistogramBuilder};
 pub use huber_loss::HuberLoss;
 pub use living_booster::AdversarialLivingBooster;
 pub use living_regressor::{AdaptiveRegressor, SystemState};

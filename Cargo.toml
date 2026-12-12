@@ -64,6 +64,12 @@ path = "src/lib.rs"
 name = "benchmark"
 path = "benches/benchmark.rs"
 
+[features]
+default = []
+codex-node-order-instrumentation = []
+codex-skip-index-validation = []
+codex-legacy-bin-convention = []
+
 [dependencies.csv]
 version = "1.3"
 
