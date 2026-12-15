@@ -2,6 +2,20 @@
 
 ## Unreleased engineering fixes
 
+- Benchmarked a training-only row-wise f64 histogram builder on 200k and 1M rows across three seeds and three interleaved fit pairs per seed. Held-out ROC-AUC and PR-AUC matched production, and maximum prediction difference was 2.24e-14. Median peak working set increased by roughly 2-8 MiB per workload cell. The pooled paired fit-time ratio was 0.824, but five of six cells exceeded the registered 5% variation limit and two regressed by more than 2%; the candidate failed its timing gate and remains local benchmark code.
+
+- Benchmarked stable row partitioning with a single conditional write. All 24 paired fits matched production on serialized trees, held-out predictions, ROC-AUC and PR-AUC. The pooled median paired fit time improved by 0.61%, with two workload regressions and four high-variance cells. The candidate failed the performance gate.
+
+- Benchmarked building dense root histograms in groups of two and four features. All 24 three-way comparisons matched on serialized trees, held-out prediction bits, ROC-AUC and PR-AUC. Pooled median paired fit times improved by 1.97% and 1.32%, respectively. Both candidates failed the performance gate, and the profiled root times showed mixed results.
+
+- Benchmarked whole-loop AVX and plain Rust in the dense histogram builder. Across 24 three-way comparisons, serialized trees, held-out prediction bits, ROC-AUC and PR-AUC matched production. The pooled median paired fit time was 2.34% lower for AVX and 0.09% lower for plain Rust. Both candidates failed the performance gate due to regressions and timing variance.
+
+- A benchmark-only terminal-node optimization built just the first feature histogram for children at the depth limit. All 24 paired fits matched on serialized trees and prediction bits. The pooled median paired fit time improved by 6.76%, but the candidate failed the registered gate due to a 200k seed regression and timing variance.
+
+- A fresh fit-plus-inference benchmark measured 18 fits across three seeds. Chunked inference reduced pooled fit-plus-one-prediction median time by 0.143s at 200k rows and 0.556s at 1M rows for 4,096-row chunks. Training was unchanged and the inference candidate remains benchmark-only.
+
+- A 30-feature chunked-inference follow-up with 2 and 4 workers found lower median latency in every measured cell and bit-identical outputs. All candidate cells remained above the 5% timing-variation threshold, so production inference is unchanged pending controlled confirmation.
+
 - Benchmark-only chunk-parallel inference (1,024 and 4,096 rows per chunk) produced bit-identical probabilities and lower median latency in all 12 workload/seed cells on the i3-2100. The registered variance gate failed in 21 of 24 candidate cells, so production inference remains unchanged pending a controlled rerun.
 
 - Validation checkpoint evaluation now reuses one score ordering between ROC-AUC and PR-AUC, avoiding a duplicate score copy and sort at each checkpoint while preserving tied-score handling.
