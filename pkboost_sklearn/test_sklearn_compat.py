@@ -33,9 +33,7 @@ except ImportError as e:
 
 def test_basic_classifier():
     """Test 1: Basic classifier API"""
-    print("\n" + "=" * 70)
-    print("TEST 1: Basic Classifier API")
-    print("=" * 70)
+    print("Test 1: Basic classifier API")
     
     X, y = make_classification(n_samples=1000, n_features=20, random_state=42)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
@@ -63,9 +61,7 @@ def test_basic_classifier():
 
 def test_pipeline():
     """Test 2: Pipeline integration"""
-    print("\n" + "=" * 70)
-    print("TEST 2: Pipeline Integration")
-    print("=" * 70)
+    print("Test 2: Pipeline integration")
     
     X, y = make_classification(n_samples=1000, n_features=20, random_state=42)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
@@ -88,9 +84,7 @@ def test_pipeline():
 
 def test_cross_validation():
     """Test 3: Cross-validation"""
-    print("\n" + "=" * 70)
-    print("TEST 3: Cross-validation")
-    print("=" * 70)
+    print("Test 3: Cross-validation")
     
     X, y = make_classification(n_samples=500, n_features=20, random_state=42)
     
@@ -105,9 +99,7 @@ def test_cross_validation():
 
 def test_grid_search():
     """Test 4: GridSearchCV"""
-    print("\n" + "=" * 70)
-    print("TEST 4: GridSearchCV")
-    print("=" * 70)
+    print("Test 4: GridSearchCV")
     
     X, y = make_classification(n_samples=500, n_features=20, random_state=42)
     
@@ -132,9 +124,7 @@ def test_grid_search():
 
 def test_regressor():
     """Test 5: Regressor"""
-    print("\n" + "=" * 70)
-    print("TEST 5: Regressor")
-    print("=" * 70)
+    print("Test 5: Regressor")
     
     X, y = make_regression(n_samples=1000, n_features=20, noise=10, random_state=42)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
@@ -153,9 +143,7 @@ def test_regressor():
 
 def run_all_tests():
     """Run all tests"""
-    print("\n" + "=" * 70)
-    print(" " * 15 + "PKBoost Sklearn Compatibility Test Suite")
-    print("=" * 70)
+    print("PKBoost scikit-learn compatibility tests")
     
     tests = [
         test_basic_classifier,
@@ -179,18 +167,15 @@ def run_all_tests():
             traceback.print_exc()
             failed += 1
     
-    print("\n" + "=" * 70)
-    print(" " * 25 + "TEST SUMMARY")
-    print("=" * 70)
+    print("Test summary")
     print(f"Total Tests: {len(tests)}")
     print(f"[PASS] Passed: {passed}")
     print(f"[FAIL] Failed: {failed}")
-    print("=" * 70)
     
     if failed == 0:
-        print("\n[SUCCESS] All tests passed! PKBoost is fully sklearn-compatible!")
+        print("All compatibility tests passed.")
     else:
-        print(f"\n[WARNING] {failed} test(s) failed. Please review the errors above.")
+        print(f"{failed} compatibility test(s) failed. Review the errors above.")
     
     return failed == 0
 

@@ -92,13 +92,13 @@ model.fit(&x_train, &y_train, None, false)?;
 
 ## When to Use Poisson Loss
 
-### ✅ Good Fit
+### Good Fit
 - **Count data**: Y ∈ {0, 1, 2, 3, ...}
 - **Event frequency**: Number of claims, purchases, visits
 - **Rare events**: Low mean counts (λ < 10)
 - **Overdispersion acceptable**: Variance ≈ mean
 
-### ❌ Not Suitable
+### Not Suitable
 - **Continuous targets**: Use MSE or Huber
 - **Negative values**: Poisson requires Y ≥ 0
 - **Severe overdispersion**: Consider Negative Binomial
@@ -183,7 +183,7 @@ MSE Model - RMSE: 1.653, MAE: 1.202
 Poisson Model - RMSE: 1.548, MAE: 1.143
 
 RMSE Improvement: +6.4%
-✅ Poisson loss performs better for count data!
+ Poisson loss performs better for count data!
 ```
 
 ## References

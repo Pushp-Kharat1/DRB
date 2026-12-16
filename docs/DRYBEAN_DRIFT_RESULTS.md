@@ -92,16 +92,18 @@
 ## Practical Implications
 
 ### When to Use PKBoost for Drift:
-✅ **Imbalanced data** (< 10% minority class)  
-✅ **Production systems** with evolving data  
-✅ **Minority class critical** (fraud, disease detection)  
-✅ **Offline training** acceptable (14s vs 1s)  
+
+- **Imbalanced data** (< 10% minority class)
+- **Production systems** with evolving data
+- **Minority class critical** (fraud, disease detection)
+- **Offline training** acceptable (14s vs 1s)
 
 ### When XGBoost/LightGBM is Fine:
-✅ **Balanced data** (> 20% minority class)  
-✅ **Static distributions** (no drift expected)  
-✅ **Speed critical** (real-time training)  
-✅ **Majority class focus** (overall accuracy matters most)  
+
+- **Balanced data** (> 20% minority class)
+- **Static distributions** (no drift expected)
+- **Speed critical** (real-time training)
+- **Majority class focus** (overall accuracy matters most)
 
 ## Conclusion
 

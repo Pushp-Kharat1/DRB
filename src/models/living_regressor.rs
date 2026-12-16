@@ -78,13 +78,12 @@ impl AdaptiveRegressor {
         let buffer_sz = if n_samples < 50_000 { 10000 } else { 15000 };
         let cooldown = if n_samples < 50_000 { 1000 } else { 5000 };
 
-        println!("\n=== Adaptive Regressor Configuration ===");
+        println!("Adaptive regressor configuration");
         println!("Dataset: {} samples, {} features", n_samples, n_features);
         println!("Alert trigger: {} checks", alert_thresh);
         println!("Metamorphosis trigger: {} checks", meta_thresh);
         println!("Buffer size: {} samples", buffer_sz);
         println!("Cooldown: {} observations", cooldown);
-        println!("=========================================\n");
 
         Self {
             primary: PKBoostRegressor::auto(x_train, y_train),
@@ -118,7 +117,7 @@ impl AdaptiveRegressor {
         verbose: bool,
     ) -> Result<(), String> {
         if verbose {
-            println!("\n=== INITIAL TRAINING (Adaptive Regressor) ===");
+            println!("Initial training: adaptive regressor");
         }
         self.primary.fit(x, y, eval_set, verbose)?;
 
@@ -155,7 +154,7 @@ impl AdaptiveRegressor {
                     .sqrt();
                 if verbose {
                     println!(
-                        "⚠️  Invalid baseline, using Y std: {:.4}",
+                        "Invalid baseline; using target standard deviation: {:.4}",
                         self.baseline_rmse
                     );
                 }
@@ -242,7 +241,7 @@ impl AdaptiveRegressor {
         if let SystemState::Metamorphosis = self.state {
             if verbose {
                 println!(
-                    "\n=== METAMORPHOSIS TRIGGERED at observation {} ===",
+                    "Metamorphosis triggered at observation {}",
                     self.observations_count
                 );
             }
@@ -300,7 +299,7 @@ impl AdaptiveRegressor {
                     if self.consecutive_vulnerable_checks >= self.alert_trigger_threshold {
                         if verbose {
                             println!(
-                                "-- ALERT: RMSE degradation {:.1}% (threshold: {:.1}%) --",
+                                "Alert: RMSE degradation {:.1}% (threshold: {:.1}%)",
                                 degradation * 100.0,
                                 adaptive_threshold * 100.0
                             );
@@ -315,7 +314,7 @@ impl AdaptiveRegressor {
                 if is_vulnerable {
                     if checks_in_alert + 1 >= self.metamorphosis_trigger_threshold {
                         if verbose {
-                            println!("-- METAMORPHOSIS: Persistent degradation --");
+                            println!("Metamorphosis: persistent degradation");
                         }
                         self.state = SystemState::Metamorphosis;
                     } else {
@@ -325,7 +324,7 @@ impl AdaptiveRegressor {
                     }
                 } else {
                     if verbose {
-                        println!("-- System returned to NORMAL --");
+                        println!("System returned to normal");
                     }
                     self.consecutive_vulnerable_checks = 0;
                     self.state = SystemState::Normal;
@@ -667,7 +666,7 @@ impl AdaptiveRegressor {
 
             if post_rmse > checkpoint_rmse * METAMORPHOSIS_ROLLBACK_TOLERANCE {
                 if verbose {
-                    println!("  ⚠️  ROLLBACK: {:.4} → {:.4}", checkpoint_rmse, post_rmse);
+                    println!("Rollback: {:.4} -> {:.4}", checkpoint_rmse, post_rmse);
                 }
                 self.primary.trees = checkpoint_trees;
                 self.state = SystemState::Normal;
@@ -676,7 +675,7 @@ impl AdaptiveRegressor {
             }
 
             if verbose {
-                println!("  ✅ ACCEPTED: {:.4} → {:.4}", checkpoint_rmse, post_rmse);
+                println!("Accepted: {:.4} -> {:.4}", checkpoint_rmse, post_rmse);
             }
 
             if post_rmse < self.baseline_rmse * 1.1 {
@@ -690,7 +689,7 @@ impl AdaptiveRegressor {
         self.recent_vulnerabilities.clear();
 
         if verbose {
-            println!("=== METAMORPHOSIS COMPLETE ===\n");
+            println!("Metamorphosis complete");
         }
 
         Ok(())
@@ -724,7 +723,7 @@ impl AdaptiveRegressor {
 
         let mut raw_preds = if pred_error > y_mean.abs() * 10.0 || !pred_mean.is_finite() {
             if verbose {
-                println!("  ⚠️  Predictions far off, resetting to mean baseline");
+                println!("Predictions far off; resetting to mean baseline");
             }
             vec![y_mean; n_samples]
         } else {
@@ -766,7 +765,7 @@ impl AdaptiveRegressor {
 
             if grad_norm > GRADIENT_CRITICAL_THRESHOLD * 5.0 {
                 if verbose {
-                    println!("  🛑 Stopping early: gradients too large");
+                    println!("Stopping early: gradients too large");
                 }
                 break;
             }

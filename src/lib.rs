@@ -1,19 +1,19 @@
-//! # PKBoost: Shannon-Guided Gradient Boosting
+//! # DRB: Drift-Resilient Booster (formerly PKBoost)
 //!
 //! [![Crates.io](https://img.shields.io/crates/v/pkboost.svg)](https://crates.io/crates/pkboost)
 //! [![Documentation](https://docs.rs/pkboost/badge.svg)](https://docs.rs/pkboost)
 //! [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 //!
-//! PKBoost (**P**erformance-Based **K**nowledge **Boost**er) is an adaptive gradient boosting
-//! library built from scratch in Rust, specifically designed for **extreme class imbalance**
-//! and **concept drift** scenarios.
+//! DRB is a Rust gradient boosting library with tools for class imbalance and
+//! experimental adaptation to changing data distributions. The crate and API
+//! retain their `pkboost` names for compatibility during the rebrand.
 //!
 //! ## Key Features
 //!
-//! - **Extreme Imbalance Handling**: Outperforms XGBoost/LightGBM on datasets with <5% minority class
-//! - **Drift Detection & Adaptation**: Automatically detects concept drift and triggers model adaptation
-//! - **Shannon Entropy Guidance**: Splits optimized using information theory for minority class
-//! - **Auto-Tuning**: No hyperparameter tuning required - auto-configures based on data
+//! - **Class Imbalance Handling**: Weighting and entropy-guided splitting options
+//! - **Drift Adaptation**: Experimental monitoring and retraining components
+//! - **Shannon Entropy Guidance**: Information-based guidance for split selection
+//! - **Auto-Tuning**: Data-dependent parameter selection
 //! - **Multi-Task Support**: Binary classification, multi-class, and regression
 //! - **Built-in Metrics**: PR-AUC, ROC-AUC, F1, RMSE, R², and more
 //!

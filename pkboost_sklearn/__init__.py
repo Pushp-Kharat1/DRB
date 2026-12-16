@@ -1,7 +1,7 @@
 """
-PKBoost - High-performance gradient boosting with adaptive features
+DRB (Drift-Resilient Booster), formerly PKBoost.
 
-PKBoost is a Rust-accelerated gradient boosting library with:
+DRB is a Rust-backed gradient boosting library with:
 - Shannon entropy-guided splitting for better minority class detection
 - Adaptive learning with automatic drift detection and model evolution
 - Full scikit-learn compatibility for easy integration
@@ -59,7 +59,7 @@ __all__ = [
 
 
 def get_config():
-    """Get PKBoost configuration and build information."""
+    """Get DRB configuration and build information."""
     import platform
     return {
         'version': __version__,
@@ -77,14 +77,12 @@ def show_versions():
         
         config = get_config()
         
-        print("PKBoost Configuration")
-        print("=" * 60)
-        print(f"PKBoost version:      {config['version']}")
+        print("DRB configuration")
+        print(f"DRB version:          {config['version']}")
         print(f"Python version:       {config['python_version']}")
         print(f"NumPy version:        {np.__version__}")
         print(f"Scikit-learn version: {sklearn.__version__}")
         print(f"Platform:             {config['platform']}")
-        print("=" * 60)
     except ImportError as e:
         print(f"Error importing dependencies: {e}")
 
@@ -107,11 +105,9 @@ def check_for_updates():
         if latest_version != __version__:
             # specific logic to parse semantic versions could be added here
             # for now, simple string inequality handles most cases including major bumps
-            print("*" * 60)
-            print(f"✨ A new version of {pkg_name} is available: {latest_version}")
+            print(f"A new version of {pkg_name} is available: {latest_version}")
             print(f"   Current version: {__version__}")
             print(f"   Run: pip install --upgrade {pkg_name}")
-            print("*" * 60)
             
     except Exception:
         # Silently fail if offline, timeout, or other errors to be non-intrusive

@@ -1,6 +1,12 @@
-# Release Notes - PKBoost v2.2.1
+# DRB Release Notes (Formerly PKBoost)
 
 ## Unreleased engineering fixes
+
+- Corrected two Python guides that incorrectly described the project as MIT-licensed. The repository currently contains Apache 2.0 and GPLv3 license texts, while Cargo metadata declares GPL-3.0. An MPL 2.0 transition has been requested, but the contribution audit found earlier code from other authors; their existing rights need to be preserved or cleared before the repository can be described as MPL-only.
+
+- Rebranded the public project presentation as DRB (Drift-Resilient Booster), formerly PKBoost. The README keeps the legacy package badges and documents the 4 January 2027 beta benchmark release target. Package and API identifiers remain compatible for now. Removed the private handoff and local benchmark driver from version tracking and added explicit ignore rules for them and `codex-scripts/`.
+
+- Simplified user-facing Rust and Python status output, benchmark headings, and profiler formatting by removing decorative separators and emoji. Kept training completion metrics and profiler stage timings. Replaced emoji in documentation tables and corrected misleading binner sampling comments. This is a presentation cleanup; training algorithms and public APIs are unchanged.
 
 - Benchmarked a training-only row-wise f64 histogram builder on 200k and 1M rows across three seeds and three interleaved fit pairs per seed. Held-out ROC-AUC and PR-AUC matched production, and maximum prediction difference was 2.24e-14. Median peak working set increased by roughly 2-8 MiB per workload cell. The pooled paired fit-time ratio was 0.824, but five of six cells exceeded the registered 5% variation limit and two regressed by more than 2%; the candidate failed its timing gate and remains local benchmark code.
 

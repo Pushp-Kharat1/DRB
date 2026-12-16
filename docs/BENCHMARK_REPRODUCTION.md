@@ -90,7 +90,7 @@ Training LightGBM... 9.8s
 PKBoost improves PR-AUC by +17.9% over XGBoost
 ```
 
-✅ **Done!** PKBoost is working.
+PKBoost is working.
 
 ---
 
@@ -251,7 +251,7 @@ Demonstrates real-time drift detection and metamorphosis using Python bindings.
 
 | Model | Baseline | After Drift | Degradation |
 |-------|----------|-------------|-------------|
-| **PKBoost** | 87.8% | 86.2% | **1.8%** ✅ |
+| **PKBoost** | 87.8% | 86.2% | **1.8%** |
 | XGBoost | 74.5% | 50.8% | 31.8% |
 | LightGBM | 79.3% | 45.6% | 42.5% |
 
@@ -487,14 +487,16 @@ python run_single_benchmark.py
 
 ### Supported Dataset Types
 
-✅ **Works with:**
+**Works with:**
+
 - Binary classification
 - Imbalanced classes (PKBoost's strength)
 - Mixed numerical/categorical features
 - Missing values
 - Kaggle datasets or local CSV files
 
-❌ **Not supported:**
+**Not supported:**
+
 - Multi-class classification
 - Regression
 - Time series (without feature engineering)

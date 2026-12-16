@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "pkboost"
 version = "2.2.0"
-description = "Gradient boosting that adapts to concept drift in imbalanced data"
+description = "DRB (Drift-Resilient Booster), formerly PKBoost: gradient boosting with experimental drift adaptation"
 authors = [{name = "Pushp Kharat", email = "kharatpushp16@outlook.com"}]
 readme = "README.md"
 requires-python = ">=3.8"
@@ -29,7 +29,7 @@ sklearn = [
 
 [project.urls]
 Homepage = "https://pkboost.vercel.app/"
-Repository = "https://github.com/Pushp-Kharat1/pkboost"
+Repository = "https://github.com/PKBoost-AI-Labs/PkBoost"
 
 [tool.maturin]
 features = ["pyo3/extension-module"]

@@ -97,9 +97,7 @@ pub fn print_profiling_report(n_trees: usize) {
     let predict = to_secs(&GLOBAL_PROFILER.predict_ns);
     let hb_fit = to_secs(&GLOBAL_PROFILER.hb_fit_ns);
     let hb_transform = to_secs(&GLOBAL_PROFILER.hb_transform_ns);
-    println!("\n===============================================================================");
-    println!("                         PKBOOST EXECUTION PROFILER                            ");
-    println!("===============================================================================");
+    println!("DRB execution profile");
     println!(
         "Whole-fit wall time: {:.4}s | Tree-fit wall time: {:.4}s | Prediction updates: {:.4}s",
         fit_wall, tree_fit, predict
@@ -109,16 +107,14 @@ pub fn print_profiling_report(n_trees: usize) {
         "{:<35} | {:>10} | {:>12}",
         "Stage work (non-additive)", "Total (s)", "ms / tree"
     );
-    println!("-------------------------------------------------------------------------------");
     println!(
-        "{:<35} | {:>9.4}s | {:>12} | {:>8}",
-        "[Setup] Quantile Edge Finding", hb_fit, "-", "-"
+        "{:<35} | {:>9.4}s | {:>12}",
+        "[Setup] Quantile Edge Finding", hb_fit, "-"
     );
     println!(
-        "{:<35} | {:>9.4}s | {:>12} | {:>8}",
-        "[Setup] Columnar u8 Transform", hb_transform, "-", "-"
+        "{:<35} | {:>9.4}s | {:>12}",
+        "[Setup] Columnar u8 Transform", hb_transform, "-"
     );
-    println!("-------------------------------------------------------------------------------");
 
     for (name, counter) in [
         ("Gradients / Hessians", &GLOBAL_PROFILER.loss_ns),
@@ -149,13 +145,4 @@ pub fn print_profiling_report(n_trees: usize) {
             to_ms(counter)
         );
     }
-    println!(
-        "{:<35} | {:>9.4}s | {:>12}",
-        "Histogram edge fitting", hb_fit, "-"
-    );
-    println!(
-        "{:<35} | {:>9.4}s | {:>12}",
-        "Histogram transform", hb_transform, "-"
-    );
-    println!("===============================================================================\n");
 }

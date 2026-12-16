@@ -69,16 +69,18 @@ Class 4 has only 150 training samples vs 2500 for Class 0 (16.7:1 ratio).
 4. **Ensemble methods**: Combine with cost-sensitive learning
 
 ### When Shannon Entropy Helps Most:
-✅ **Clear class separation** (low overlap)  
-✅ **Informative features** (low noise)  
-✅ **Moderate imbalance** (< 10:1 ratio)  
-✅ **Sufficient minority samples** (> 500)  
+
+- **Clear class separation** (low overlap)
+- **Informative features** (low noise)
+- **Moderate imbalance** (< 10:1 ratio)
+- **Sufficient minority samples** (> 500)
 
 ### When Shannon Entropy Has Limits:
-❌ **High class overlap** (this dataset)  
-❌ **Extreme noise** (75% noise features)  
-❌ **Severe imbalance** (16.7:1 ratio)  
-❌ **Few minority samples** (< 200)  
+
+- **High class overlap** (this dataset)
+- **Extreme noise** (75% noise features)
+- **Severe imbalance** (16.7:1 ratio)
+- **Few minority samples** (< 200)
 
 ## Honest Assessment
 

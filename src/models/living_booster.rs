@@ -183,7 +183,7 @@ impl AdversarialLivingBooster {
             15000
         };
 
-        println!("\n=== Adaptive Metamorphosis Configuration ===");
+        println!("Adaptive metamorphosis configuration");
         println!("Dataset: {} samples, {} features", n_samples, n_features);
         println!(
             "Positive ratio: {:.1}% ({})",
@@ -195,7 +195,6 @@ impl AdversarialLivingBooster {
         println!("Buffer size: {} samples", buffer_sz);
         println!("Cooldown period: {} observations", cooldown);
         println!("Note: Vulnerability thresholds will be calibrated during fit_initial");
-        println!("===========================================\n");
 
         Self {
             primary: OptimizedPKBoostShannon::auto(x_train, y_train),
@@ -231,7 +230,7 @@ impl AdversarialLivingBooster {
         verbose: bool,
     ) -> Result<(), String> {
         if verbose {
-            println!("\n=== INITIAL TRAINING (Adversarial Living Booster) ===");
+            println!("Initial training: adversarial living booster");
         }
         self.primary.fit(x, y, eval_set, verbose)?;
 
@@ -320,7 +319,7 @@ impl AdversarialLivingBooster {
         if let SystemState::Metamorphosis = self.state {
             if verbose {
                 println!(
-                    "\n=== METAMORPHOSIS TRIGGERED at observation {} ===",
+                    "Metamorphosis triggered at observation {}",
                     self.observations_count
                 );
             }
@@ -373,7 +372,7 @@ impl AdversarialLivingBooster {
                     if self.consecutive_vulnerable_checks >= self.alert_trigger_threshold {
                         if verbose {
                             println!(
-                                "-- ALERT: Vulnerability score {:.4} > threshold {:.4} --",
+                                "Alert: vulnerability score {:.4} > threshold {:.4}",
                                 vuln_score, self.vulnerability_alert_threshold
                             );
                         }
@@ -387,7 +386,7 @@ impl AdversarialLivingBooster {
                 if is_vulnerable && performance_degraded {
                     if checks_in_alert + 1 >= self.metamorphosis_trigger_threshold {
                         if verbose {
-                            println!("-- METAMORPHOSIS: Vulnerability {:.4} + performance degraded {} checks --",
+                            println!("Metamorphosis: vulnerability {:.4} and performance degraded for {} checks",
                                 vuln_score, checks_in_alert + 1);
                         }
                         self.state = SystemState::Metamorphosis;
@@ -399,13 +398,13 @@ impl AdversarialLivingBooster {
                 } else if performance_recovered {
                     // Only reset to Normal if performance actually recovered
                     if verbose {
-                        println!("-- System state returned to NORMAL (performance recovered) --");
+                        println!("System state returned to normal (performance recovered)");
                     }
                     self.consecutive_vulnerable_checks = 0;
                     self.state = SystemState::Normal;
                 } else {
                     // Stay in Alert but don't increment counter
-                    println!("-- Staying in ALERT (performance still degraded) --");
+                    println!("Staying in alert (performance still degraded)");
                 }
             }
             SystemState::Metamorphosis => {
@@ -502,7 +501,7 @@ impl AdversarialLivingBooster {
             let performance_threshold = 0.98;
             if post_meta_pr_auc < checkpoint_pr_auc * performance_threshold {
                 if verbose {
-                    println!("  ⚠️  ROLLBACK: Metamorphosis degraded performance");
+                    println!("Rollback: metamorphosis degraded performance");
                     println!(
                         "     Before: {:.4}, After: {:.4}",
                         checkpoint_pr_auc, post_meta_pr_auc
@@ -521,7 +520,7 @@ impl AdversarialLivingBooster {
 
             if verbose {
                 println!(
-                    "  ✅ Performance maintained: {:.4} → {:.4}",
+                    "Performance maintained: {:.4} -> {:.4}",
                     checkpoint_pr_auc, post_meta_pr_auc
                 );
             }
@@ -535,7 +534,7 @@ impl AdversarialLivingBooster {
         let metamorphosis_time = metamorphosis_start.elapsed();
 
         if verbose {
-            println!("=== METAMORPHOSIS COMPLETE ===");
+            println!("Metamorphosis complete");
             println!("  - Active trees: {}", self.primary.trees.len());
             println!("  - Total metamorphoses: {}", self.metamorphosis_count);
             println!("  - Took: {:.2}s", metamorphosis_time.as_secs_f64());
@@ -599,7 +598,7 @@ impl AdversarialLivingBooster {
             .as_ref()
             .ok_or("Histogram builder not initialized")?;
 
-        // 🔥 OPTIMIZATION: Transform buffer data ONCE
+        // Transform the buffer once before adding trees.
         let x_processed = histogram_builder.transform(buffer_x.view());
         let transposed_data = TransposedData::from_binned(x_processed);
 

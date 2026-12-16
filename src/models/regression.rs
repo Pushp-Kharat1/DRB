@@ -259,7 +259,7 @@ impl PKBoostRegressor {
         };
 
         if verbose {
-            println!("=== PKBoost Regressor Training ===");
+            println!("DRB regressor training");
             println!("Samples: {}, Features: {}", n_samples, n_features);
         }
 

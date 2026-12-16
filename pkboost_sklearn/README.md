@@ -1,11 +1,11 @@
-# PKBoost Scikit-learn Wrappers
+# DRB Scikit-learn Wrappers (Formerly PKBoost)
 
-Scikit-learn compatible wrappers for PKBoost models.
+Scikit-learn compatible wrappers for DRB models. The current import path and class names retain `pkboost` for compatibility.
 
 ## Installation
 
 ```bash
-pip install pkboost scikit-learn
+python -m pip install "pkboost[sklearn]"
 ```
 
 ## Usage
@@ -143,4 +143,4 @@ with open('model.pkl', 'rb') as f:
 
 ## License
 
-MIT License - Same as PKBoost
+The wrapper follows the repository's current license terms. See [LICENSE](../LICENSE), [LICENSE-GPL](../LICENSE-GPL), and [Cargo.toml](../Cargo.toml); the repository does not declare an MIT license.

@@ -65,12 +65,10 @@ fn run_single_benchmark(
     colsample: f64,
     profile: bool,
 ) -> BenchmarkResult {
-    println!("\n{}", "=".repeat(65));
     println!(
         "BENCHMARK: {:>9} samples x {:>2} features | {:>3} trees, depth {} | sub: {:.2}, col: {:.2}",
         n_samples, n_features, n_trees, max_depth, subsample, colsample
     );
-    println!("{}", "=".repeat(65));
 
     let (x, y) = generate_dataset(n_samples, n_features);
 
@@ -113,7 +111,7 @@ fn run_single_benchmark(
     let _preds = model.predict_proba(x_test).expect("Prediction failed");
     let pred_duration = t_pred_start.elapsed().as_secs_f64();
 
-    println!("\nRESULTS:");
+    println!("Results");
     println!("  Total fit time: {:.3}s", fit_duration);
     println!("  Per-tree time : {:.2} ms/tree", ms_per_tree);
     println!(
@@ -140,9 +138,7 @@ fn run_single_benchmark(
 }
 
 fn main() {
-    println!("=================================================================");
-    println!("        PKBOOST NATIVE RUST PERFORMANCE BENCHMARK SUITE          ");
-    println!("=================================================================");
+    println!("PKBoost native Rust benchmark");
 
     let num_cpus = num_cpus::get();
     let num_threads = rayon::current_num_threads();
@@ -152,26 +148,23 @@ fn main() {
     );
 
     // Warmup
-    println!("\n--- WARMUP PHASE ---");
+    println!("Warmup");
     let _ = run_single_benchmark(20_000, 30, 20, 6, 0.8, 0.8, false);
 
     // 200,000 Rows Benchmark
-    println!("\n--- BASELINE: 200,000 ROWS ---");
+    println!("Baseline: 200,000 rows");
     let res_200k = run_single_benchmark(200_000, 30, 100, 6, 0.8, 0.8, true);
 
     // 1,000,000 Rows Benchmark
-    println!("\n--- BASELINE: 1,000,000 ROWS ---");
+    println!("Baseline: 1,000,000 rows");
     let res_1m = run_single_benchmark(1_000_000, 30, 100, 6, 0.8, 0.8, true);
 
     // Summary Table
-    println!("\n\n{}", "=".repeat(75));
-    println!("                     NATIVE RUST BENCHMARK BASELINE                      ");
-    println!("{}", "=".repeat(75));
+    println!("Native Rust benchmark summary");
     println!(
         "{:<12} | {:<8} | {:<5} | {:<5} | {:<12} | {:<10} | {:<14}",
         "Samples", "Features", "Trees", "Depth", "Fit Time (s)", "ms / tree", "Throughput (st/s)"
     );
-    println!("{}", "-".repeat(75));
     for res in &[&res_200k, &res_1m] {
         println!(
             "{:<12} | {:<8} | {:<5} | {:<5} | {:<12.3} | {:<10.2} | {:<14.0}",
@@ -184,7 +177,6 @@ fn main() {
             res.sample_trees_per_sec
         );
     }
-    println!("{}", "-".repeat(75));
     let ratio = res_1m.fit_duration_secs / res_200k.fit_duration_secs;
     println!("Data Scaling Factor : 5.00x (200k -> 1M rows)");
     println!(
@@ -192,12 +184,8 @@ fn main() {
         ratio, res_200k.fit_duration_secs, res_1m.fit_duration_secs
     );
     if ratio <= 5.5 {
-        println!("Cache Scaling Status: Near-Linear O(N) scaling verified.");
+        println!("Observed time scaling was within 5.5x for 5x as many rows.");
     } else {
-        println!(
-            "Cache Scaling Status: Sub-optimal scaling (super-linear blowup: {:.2}x).",
-            ratio
-        );
+        println!("Observed time scaling exceeded 5.5x: {:.2}x.", ratio);
     }
-    println!("{}", "=".repeat(75));
 }

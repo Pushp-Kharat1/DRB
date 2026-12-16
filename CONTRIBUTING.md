@@ -1,6 +1,6 @@
-# Contributing to PKBoost
+# Contributing to DRB (formerly PKBoost)
 
-Thank you for your interest in contributing to PKBoost! This document provides guidelines and instructions for contributing.
+Thank you for your interest in contributing to DRB. This document provides guidelines and instructions for contributing.
 
 ## Table of Contents
 
@@ -34,7 +34,7 @@ By participating in this project, you agree to maintain a respectful and inclusi
 ### Types of Contributions Welcome
 
 - **Bug fixes** - Found a bug? We'd love a fix!
-- **Performance improvements** - Make PKBoost faster
+- **Performance improvements** - Make DRB faster
 - **New features** - Extend functionality (discuss first in an issue)
 - **Documentation** - Improve docs, examples, or tutorials
 - **Tests** - Increase test coverage
@@ -208,15 +208,15 @@ Include:
 
 ## License
 
-By contributing to PKBoost, you agree that your contributions may be
+By contributing to DRB, you agree that your contributions may be
 licensed under the terms of:
 
 - GNU General Public License v3.0 or later (GPL-3.0-or-later), OR
 - Apache License, Version 2.0
 
-This allows PKBoost to remain dual-licensed.
+This allows DRB to remain dual-licensed.
 
 
 ---
 
-Thank you for contributing to PKBoost! 🚀
+Thank you for contributing to DRB.

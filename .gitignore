@@ -37,6 +37,8 @@ __pycache__/
 # Temporary files
 *.tmp
 *.temp
+/benchmark_perf.py
+/HANDOFF_FOR_NEW_AGENT.md
 /codex-scripts/
 
 # Build artifacts

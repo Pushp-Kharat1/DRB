@@ -1,22 +1,15 @@
-# PKBoost Python Bindings
+# DRB Python Bindings (Formerly PKBoost)
 
-Python interface for PKBoost - gradient boosting with adaptive drift detection for imbalanced data.
+The current Python interface retains the `pkboost` package and import names. DRB's drift adaptation remains experimental.
 
 ## Installation
 
 ```bash
-# From local wheel (development)
-pip install target/wheels/pkboost-2.1.1-cp314-cp314-win_amd64.whl --force-reinstall
-
-# From PyPI 
-pip install pkboost
+# Current PyPI package
+python -m pip install "pkboost[sklearn]"
 ```
 
-## Comparisons with XGBoost/LightGBM
-
-| Dataset | Imbalance | PKBoost PR-AUC | XGBoost PR-AUC | Speed (Samples/s) |
-|---------|-----------|----------------|----------------|-------------------|
-| Credit Card | 0.2% | 83.6% | 74.5% | ~2.75M |
+Current DRB benchmark numbers are planned for the beta package launch on **4 January 2027**. Older PKBoost experiments are documented separately.
 
 ## Quick Start
 
@@ -242,7 +235,7 @@ model.fit(X_train, y_train, x_val=X_val[:1000], y_val=y_val[:1000])
 
 ## License
 
-MIT License - Free for commercial use
+The Python bindings follow the repository's current license terms. See [LICENSE](../LICENSE), [LICENSE-GPL](../LICENSE-GPL), and [Cargo.toml](../Cargo.toml); the repository does not declare an MIT license.
 
 ## Citation
 

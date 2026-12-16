@@ -55,17 +55,16 @@ impl OptimizedHistogramBuilder {
         self
     }
 
-    //  OPTIMIZATION 1: Fast median with approximate quantiles (10x faster)
-    // WHY: Exact median needs O(n) partitioning. Approximate is O(1) with sampling.
+    // Use a strided sample for large columns and an exact median for small columns.
     #[inline]
     fn calculate_median(feature_values: &mut [f64]) -> f64 {
         if feature_values.is_empty() {
             return 0.0;
         }
 
-        //  For large datasets, use reservoir sampling (constant time)
+        // Sample at a fixed stride for large columns.
         if feature_values.len() > 10000 {
-            let sample_size = 1000; // REDUCED from 10000 (10x less work)
+            let sample_size = 1000;
             let step = feature_values.len() / sample_size;
 
             let mut sample: Vec<f64> = feature_values
@@ -75,7 +74,7 @@ impl OptimizedHistogramBuilder {
                 .cloned()
                 .collect();
 
-            //  Use Floyd-Rivest (faster than quickselect for small k)
+            // Select the middle value without fully sorting the sample.
             let mid = sample.len() / 2;
             sample.select_nth_unstable_by(mid, |a, b| a.partial_cmp(b).unwrap());
             return sample[mid];
@@ -138,8 +137,7 @@ impl OptimizedHistogramBuilder {
         self
     }
 
-    //  OPTIMIZATION 3: Radix sort for f64 (O(n) instead of O(n log n))
-    // WHY: Your data is already binned to 32 values. Radix exploits this.
+    // Retained experimental radix sort; fit currently uses the standard sort.
     #[inline]
     #[allow(dead_code)]
     fn radix_sort_f64(arr: &mut [f64]) {
@@ -170,7 +168,7 @@ impl OptimizedHistogramBuilder {
             })
             .collect();
 
-        //  Radix sort on u64 keys (4-pass for 16-bit radix)
+        // Sort the integer keys in four 16-bit passes.
         radix_sort_u64(&mut keys);
 
         // Reorder original array

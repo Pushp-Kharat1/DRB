@@ -34,7 +34,7 @@ impl Trainer {
         let pos_ratio = y_slice.iter().sum::<f64>() / y_slice.len() as f64;
 
         if verbose {
-            println!("=== PKBoost Training Started ===");
+            println!("DRB training started");
             println!("Dataset: {} samples, {} features", n_samples, n_features);
             println!("Positive ratio: {:.3}", pos_ratio);
             println!(
@@ -89,7 +89,6 @@ impl Trainer {
                     "{:<8} {:<10} {:<10} {:<8} {:<12} {:<10}",
                     "Iter", "Val-ROC", "Val-PR", "Time(s)", "Samples/sec", "Status"
                 );
-                println!("{}", "-".repeat(65));
             }
         }
 
@@ -243,9 +242,9 @@ impl Trainer {
         model.best_iteration = observer.best_iteration;
         model.patience_counter = observer.patience_counter;
 
-        // Always print training results - these are essential output
+        // Keep the final training summary visible even when verbose output is off.
         let final_time = fit_start_time.elapsed().as_secs_f64();
-        println!("\n=== Training Complete ===");
+        println!("Training complete");
         println!("Best iteration: {}", model.best_iteration + 1);
         println!("Best score: {:.6}", model.best_score);
         println!("Total time: {:.2}s", final_time);

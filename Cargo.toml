@@ -34,8 +34,8 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Shannon-guided gradient boosting for extreme class imbalance with adaptive drift detection. Outperforms XGBoost/LightGBM on imbalanced data."
-homepage = "https://github.com/Pushp-Kharat1/pkboost"
+description = "DRB (Drift-Resilient Booster), formerly PKBoost: gradient boosting with experimental drift adaptation"
+homepage = "https://github.com/PKBoost-AI-Labs/PkBoost"
 documentation = "https://docs.rs/pkboost"
 readme = "README.md"
 keywords = [
@@ -50,7 +50,7 @@ categories = [
     "algorithms",
 ]
 license = "GPL-3.0"
-repository = "https://github.com/Pushp-Kharat1/pkboost"
+repository = "https://github.com/PKBoost-AI-Labs/PkBoost"
 
 [lib]
 name = "pkboost"

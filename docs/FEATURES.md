@@ -1,4 +1,6 @@
-# PKBoost Complete Feature List
+# DRB Feature Catalog (Formerly PKBoost)
+
+This catalog includes historical PKBoost descriptions. Check the current API and release notes before relying on a feature in production.
 
 ## Core Algorithm Features
 
@@ -623,18 +625,18 @@ RegressionLossType { MSE, Huber { delta } }
 
 | Feature | PKBoost | XGBoost | LightGBM |
 |---------|---------|---------|----------|
-| Shannon Entropy | ✅ | ❌ | ❌ |
-| Auto-Tuning | ✅ | ❌ | ❌ |
-| Imbalance Detection | ✅ | ❌ | ❌ |
-| Multi-Class OvR | ✅ | ✅ | ✅ |
-| Drift Detection | ✅ | ❌ | ❌ |
-| Adaptive Retraining | ✅ | ❌ | ❌ |
-| Histogram Binning | ✅ | ✅ | ✅ |
-| Parallel Training | ✅ | ✅ | ✅ |
-| Early Stopping | ✅ | ✅ | ✅ |
-| Built-in Metrics | ✅ | ❌ | ❌ |
-| Zero Configuration | ✅ | ❌ | ❌ |
-| Rust Native | ✅ | ❌ | ❌ |
+| Shannon Entropy | Yes | No | No |
+| Auto-Tuning | Yes | No | No |
+| Imbalance Detection | Yes | No | No |
+| Multi-Class OvR | Yes | Yes | Yes |
+| Drift Detection | Yes | No | No |
+| Adaptive Retraining | Yes | No | No |
+| Histogram Binning | Yes | Yes | Yes |
+| Parallel Training | Yes | Yes | Yes |
+| Early Stopping | Yes | Yes | Yes |
+| Built-in Metrics | Yes | No | No |
+| Zero Configuration | Yes | No | No |
+| Rust Native | Yes | No | No |
 
 ---
 

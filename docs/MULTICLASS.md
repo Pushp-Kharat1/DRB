@@ -1,6 +1,6 @@
-# Multi-Class Classification in PKBoost
+# Multiclass Classification in DRB (Formerly PKBoost)
 
-PKBoost now supports multi-class classification using **One-vs-Rest (OvR)** strategy with **softmax normalization**.
+DRB supports multiclass classification using the existing `MultiClassPKBoost` API, with one-vs-rest (OvR) models and probability normalization.
 
 ## Quick Start
 

@@ -13,7 +13,7 @@
 
 ## When HAB/MoE DOES Work
 
-### ✅ Multi-Domain Datasets
+### Multi-Domain Datasets
 ```rust
 // Example: Combined fraud detection across different industries
 let retail_specialist = train_on_retail_fraud();
@@ -28,7 +28,7 @@ let prediction = match transaction.domain {
 };
 ```
 
-### ✅ Streaming with Localized Drift
+### Streaming with Localized Drift
 ```rust
 // Example: Concept drift in specific time windows
 let recent_specialist = train_on_last_30_days();
@@ -39,7 +39,7 @@ let prediction = 0.7 * recent_specialist.predict(x)
                + 0.3 * historical_specialist.predict(x);
 ```
 
-### ✅ Multi-Task Learning
+### Multi-Task Learning
 ```rust
 // Example: Predict churn AND lifetime value simultaneously
 let churn_specialist = train_for_churn();
