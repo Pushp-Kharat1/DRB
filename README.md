@@ -83,7 +83,7 @@ Historical PKBoost material: [feature catalog](docs/FEATURES.md), [benchmark rep
 
 ## Contributing and license
 
-Contributions are welcome through [issues and pull requests](https://github.com/PKBoost-AI-Labs/PkBoost). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change.
+Contributions are welcome through [issues and pull requests](https://github.com/Pushp-Kharat1/PkBoost). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change.
 
 The repository includes [Apache 2.0](LICENSE) and [GPLv3](LICENSE-GPL) license texts. Check the license terms applicable to the package you use.
 

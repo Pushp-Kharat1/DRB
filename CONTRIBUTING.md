@@ -26,7 +26,7 @@ By participating in this project, you agree to maintain a respectful and inclusi
    ```
 3. **Add the upstream remote**:
    ```bash
-   git remote add upstream https://github.com/PKBoost-AI-Labs/pkboost.git
+   git remote add upstream https://github.com/Pushp-Kharat1/PkBoost.git
    ```
 
 ## How to Contribute

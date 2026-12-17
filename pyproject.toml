@@ -29,7 +29,7 @@ sklearn = [
 
 [project.urls]
 Homepage = "https://pkboost.vercel.app/"
-Repository = "https://github.com/PKBoost-AI-Labs/PkBoost"
+Repository = "https://github.com/Pushp-Kharat1/PkBoost"
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
