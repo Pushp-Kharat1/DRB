@@ -40,6 +40,7 @@ __pycache__/
 /benchmark_perf.py
 /HANDOFF_FOR_NEW_AGENT.md
 /codex-scripts/
+/codex-scripts/engineering/INTERNAL_RELEASE_HISTORY.md
 
 # Build artifacts
 *.exe
