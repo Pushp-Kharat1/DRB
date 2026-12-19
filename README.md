@@ -25,9 +25,9 @@ The name has changed from **PKBoost** to **DRB (Drift-Resilient Booster)**. Exis
 
 ## Launch and benchmarks
 
-**Beta package target: 4 January 2027.** The beta is planned under the `drb-rs` Python package name. **Current training, inference, memory, and model-quality benchmark numbers will be shared with the beta package launch on 4 January 2027.**
+**Invited beta planned for January 2027.** The beta is planned under the `drb-rs` Python package name, with updated training, inference, memory, and model-quality benchmarks alongside it.
 
-The production-capable stable release is targeted for **1 February 2027**, subject to the correctness and compatibility checks. Historical experiments remain in the repository documentation; they are not presented here as current DRB results.
+The stable release is subject to correctness and compatibility checks. Historical experiments remain in the repository documentation; they are not presented here as current DRB results.
 
 ## Capabilities
 
