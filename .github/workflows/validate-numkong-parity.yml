@@ -1,0 +1,159 @@
+name: Compare DRB SIMD distance backends (isolated validation)
+on:
+  push:
+    branches: [chore/drb-numkong-parity-validation]
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            version: 6.5.5
+          - variant: patch
+            version: 6.5.16
+          - variant: numkong
+            version: 7.8.7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select one backend and resolve only required lock changes
+        env:
+          VARIANT: ${{ matrix.variant }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          rustup update stable --no-self-update
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          variant = os.environ["VARIANT"]
+          version = os.environ["VERSION"]
+          if variant != "numkong":
+              manifest = Path("Cargo.toml")
+              raw = manifest.read_bytes()
+              old = b'[dependencies.numkong]\r\nversion = "=7.8.7"'
+              new = f'[dependencies.simsimd]\r\nversion = "={version}"'.encode()
+              if old not in raw:
+                  old = old.replace(b'\r\n', b'\n')
+                  new = new.replace(b'\r\n', b'\n')
+              assert raw.count(old) == 1
+              manifest.write_bytes(raw.replace(old, new))
+              module = Path("src/models/partitioned_classifier.rs")
+              s = module.read_text()
+              s = s.replace("use numkong::Euclidean;", "use simsimd::SpatialSimilarity;")
+              # Restore the original source-level cast for old builds.
+              s = s.replace("f32::sqeuclidean(&sample_f32[..], &centroid_f32[..])\n                        .unwrap_or", "f32::sqeuclidean(&sample_f32[..], &centroid_f32[..])\n                        .map(|d| d as f64)\n                        .unwrap_or")
+              module.write_text(s)
+              tests = Path("src/models/partitioned_classifier_parity_tests.rs")
+              t = tests.read_text().replace("use numkong::Euclidean;", "use simsimd::SpatialSimilarity;")
+              start = t.index("// BACKEND_FEATURES_BEGIN")
+              stop = t.index("// BACKEND_FEATURES_END")
+              old_features = """// BACKEND_FEATURES_BEGIN
+          fn backend_features() -> Value {
+              use simsimd::capabilities as c;
+              let vector = c::uses_haswell() || c::uses_skylake() || c::uses_ice()
+                  || c::uses_genoa() || c::uses_sapphire() || c::uses_turin()
+                  || c::uses_sierra() || c::uses_neon() || c::uses_sve();
+              json!({
+                  "dynamic": c::uses_dynamic_dispatch(),
+                  "scalar_only": !vector,
+                  "haswell": c::uses_haswell(),
+                  "skylake": c::uses_skylake(),
+                  "icelake": c::uses_ice(),
+                  "genoa": c::uses_genoa(),
+                  "sapphire": c::uses_sapphire(),
+              })
+          }
+          """
+              tests.write_text(t[:start] + old_features + t[stop:])
+          PY
+          cargo +stable metadata --format-version 1 > /dev/null
+          mkdir -p reports
+          cp Cargo.lock reports/Cargo.lock
+          git diff -- Cargo.lock
+          printf '\nLOCKFILE_BASE64_BEGIN\n'
+          base64 -w0 Cargo.lock
+          printf '\nLOCKFILE_BASE64_END\n'
+      - name: Build the actual DRB library test executable with selected backend
+        run: |
+          python_libdir="$(python3.12 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')"
+          RUSTFLAGS="-L native=$python_libdir -l dylib=python3.12" cargo +stable test --locked --lib --no-run --message-format=json > reports/build.jsonl
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          executables = [m["executable"] for line in Path("reports/build.jsonl").read_text().splitlines()
+              if (m := json.loads(line)).get("executable") and m.get("profile", {}).get("test")]
+          assert len(executables) == 1, executables
+          Path("reports/test-executable.txt").write_text(executables[0])
+          PY
+      - name: Run real native CPU distance, assignment and end-to-end tests
+        run: |
+          bin="$(cat reports/test-executable.txt)"
+          lscpu > reports/native-cpu.txt
+          status=0
+          RAYON_NUM_THREADS=2 "$bin" controlled_distance_and_assignment_parity --nocapture --test-threads=1 2>&1 | tee reports/native-distance.txt || status=1
+          RAYON_NUM_THREADS=2 "$bin" partition_training_prediction_and_adaptation --nocapture --test-threads=1 2>&1 | tee reports/native-e2e.txt || status=1
+          exit "$status"
+      - name: Run the exact distance test on emulated Ivy Bridge
+        if: always()
+        run: |
+          test -s reports/test-executable.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user
+          qemu-x86_64 --version
+          bin="$(cat reports/test-executable.txt)"
+          DRB_EXPECT_NO_AVX2=1 RAYON_NUM_THREADS=2 qemu-x86_64 -cpu IvyBridge "$bin" controlled_distance_and_assignment_parity --nocapture --test-threads=1 2>&1 | tee reports/ivybridge-distance.txt
+      - name: Separately exercise existing Python serialization tests (NumKong)
+        if: always() && matrix.variant == 'numkong'
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/drb-serialization"
+          py="$RUNNER_TEMP/drb-serialization/bin/python"
+          "$py" -m pip install maturin==1.16.0 pytest
+          "$RUNNER_TEMP/drb-serialization/bin/maturin" build --locked --release --compatibility linux --out dist-serialization -i "$py"
+          wheel="$(find "$PWD/dist-serialization" -maxdepth 1 -name '*.whl' -print -quit)"
+          "$py" -m pip install "${wheel}[sklearn]"
+          mkdir -p "$RUNNER_TEMP/drb-serialization-tests"
+          cp tests/test_serialization.py tests/test_sklearn_serialization.py "$RUNNER_TEMP/drb-serialization-tests/"
+          cd "$RUNNER_TEMP/drb-serialization-tests"
+          "$py" -m pytest -q test_serialization.py test_sklearn_serialization.py
+      - name: Upload reproducibility reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: parity-${{ matrix.variant }}
+          path: |
+            reports/Cargo.lock
+            reports/*-distance.txt
+            reports/native-e2e.txt
+            reports/native-cpu.txt
+          if-no-files-found: error
+          retention-days: 14
+  compare:
+    if: always()
+    needs: fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: parity-*
+          path: all-reports
+      - name: Compare baseline, patch and migration without concealing flips
+        run: python3 scripts/compare_numkong_parity.py
+      - name: Upload comparison summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: parity-comparison
+          path: parity-comparison.json
+          if-no-files-found: error
+          retention-days: 14

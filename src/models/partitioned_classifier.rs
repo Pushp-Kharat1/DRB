@@ -123,7 +123,7 @@ impl PartitionedClassifier {
     }
 
     fn assign_to_partitions_view(&self, x: ArrayView2<'_, f64>) -> Vec<usize> {
-        use simsimd::SpatialSimilarity;
+        use numkong::Euclidean;
 
         let centroids_f32: Vec<Vec<f32>> = self
             .centroids
@@ -141,7 +141,6 @@ impl PartitionedClassifier {
 
                 for (j, centroid_f32) in centroids_f32.iter().enumerate() {
                     let dist = f32::sqeuclidean(&sample_f32[..], &centroid_f32[..])
-                        .map(|d| d as f64)
                         .unwrap_or(f64::INFINITY);
 
                     if dist < min_dist {
@@ -608,3 +607,7 @@ impl Default for PartitionedClassifierBuilder {
         Self::new()
     }
 }
+
+#[cfg(test)]
+#[path = "partitioned_classifier_parity_tests.rs"]
+mod parity_tests;
