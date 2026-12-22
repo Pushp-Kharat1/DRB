@@ -1,0 +1,30 @@
+name: Resolve DRB security lockfile (temporary)
+on:
+  push:
+    branches: [chore/drb-resolve-security-lock]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Resolve targeted patched dependencies
+        run: |
+          rustup update stable --no-self-update
+          cargo +stable update -p crossbeam-epoch --precise 0.9.20
+          cargo +stable update -p serde_json --precise 1.0.157
+          git diff -- Cargo.lock
+          printf '\nLOCKFILE_BASE64_BEGIN\n'
+          base64 -w0 Cargo.lock
+          printf '\nLOCKFILE_BASE64_END\n'
+      - name: Upload resolved lockfile for review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: resolved-drB-Cargo-lock
+          path: Cargo.lock
+          if-no-files-found: error
+          retention-days: 3
