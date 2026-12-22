@@ -1,0 +1,80 @@
+name: Confirm final NumKong precision contract
+on:
+  push:
+    branches: [chore/drb-numkong-final-validation]
+permissions:
+  contents: read
+
+jobs:
+  confirm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [primary, secondary]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify exact locked dependency and compile test binary
+        run: |
+          rustup update stable --no-self-update
+          cargo +stable metadata --locked --format-version 1 > /tmp/drb-metadata.json
+          python3 - <<'PY'
+          import json
+          data = json.load(open("/tmp/drb-metadata.json"))
+          matches = [(x["name"], x["version"]) for x in data["packages"] if x["name"] in ("simsimd", "numkong")]
+          assert matches == [("numkong", "7.8.7")], matches
+          print("Exact candidate dependency:", matches)
+          PY
+          mkdir -p reports
+          python_libdir="$(python3.12 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')"
+          RUSTFLAGS="-L native=$python_libdir -l dylib=python3.12" cargo +stable test --locked --lib --no-run --message-format=json > reports/build.jsonl
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          executables = [m["executable"] for line in Path("reports/build.jsonl").read_text().splitlines()
+              if (m := json.loads(line)).get("executable") and m.get("profile", {}).get("test")]
+          assert len(executables) == 1, executables
+          Path("reports/test-executable.txt").write_text(executables[0])
+          PY
+      - name: Final native scalar-oracle assertions and end-to-end partition test
+        run: |
+          bin="$(cat reports/test-executable.txt)"
+          lscpu > reports/native-cpu.txt
+          RAYON_NUM_THREADS=2 "$bin" controlled_distance_and_assignment_parity --nocapture --test-threads=1 2>&1 | tee reports/native-distance.txt
+          RAYON_NUM_THREADS=2 "$bin" partition_training_prediction_and_adaptation --nocapture --test-threads=1 2>&1 | tee reports/native-e2e.txt
+      - name: Verify same final assertions on emulated Ivy Bridge
+        if: matrix.sample == 'primary'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user
+          qemu-x86_64 --version
+          bin="$(cat reports/test-executable.txt)"
+          DRB_EXPECT_NO_AVX2=1 RAYON_NUM_THREADS=2 qemu-x86_64 -cpu IvyBridge "$bin" controlled_distance_and_assignment_parity --nocapture --test-threads=1 2>&1 | tee reports/ivybridge-distance.txt
+      - name: Separately rerun existing serialization tests on exact candidate
+        if: matrix.sample == 'primary'
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/drb-serialization"
+          py="$RUNNER_TEMP/drb-serialization/bin/python"
+          "$py" -m pip install maturin==1.16.0 pytest
+          "$RUNNER_TEMP/drb-serialization/bin/maturin" build --locked --release --compatibility linux --out dist-serialization -i "$py"
+          wheel="$(find "$PWD/dist-serialization" -maxdepth 1 -name '*.whl' -print -quit)"
+          "$py" -m pip install "${wheel}[sklearn]"
+          mkdir -p "$RUNNER_TEMP/drb-serialization-tests"
+          cp tests/test_serialization.py tests/test_sklearn_serialization.py "$RUNNER_TEMP/drb-serialization-tests/"
+          cd "$RUNNER_TEMP/drb-serialization-tests"
+          "$py" -m pytest -q test_serialization.py test_sklearn_serialization.py | tee "$RUNNER_TEMP/drb-serialization-tests/serialization-result.txt"
+      - name: Upload precise validation reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: numkong-final-${{ matrix.sample }}
+          path: |
+            reports/*-distance.txt
+            reports/native-e2e.txt
+            reports/native-cpu.txt
+            ${{ runner.temp }}/drb-serialization-tests/serialization-result.txt
+          if-no-files-found: error
+          retention-days: 14
