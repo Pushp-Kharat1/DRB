@@ -40,7 +40,7 @@ jobs:
         with:
           target: x86_64
           manylinux: '2_28'
-          maturin-version: v1.13.0
+          maturin-version: v1.16.0
           args: --locked --release --out dist -i python3.12
       - name: Test installed wheel in a clean environment
         run: |
@@ -75,3 +75,54 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
           retention-days: 14
+
+  python-compatibility:
+    # Verify each declared CPython classifier, including the old interpreters
+    # whose dependency resolver must retain compatible NumPy/sklearn versions.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.8', '3.9', '3.10', '3.11', '3.12']
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build native wheel with the declared Maturin floor
+        run: |
+          rustup update stable --no-self-update
+          python -m venv "$RUNNER_TEMP/drb-builder"
+          "$RUNNER_TEMP/drb-builder/bin/python" -m pip install "maturin==1.16.0"
+          "$RUNNER_TEMP/drb-builder/bin/maturin" build --locked --release --compatibility linux --out dist-compat -i "$RUNNER_TEMP/drb-builder/bin/python"
+      - name: Install wheel and sklearn extra in a clean environment
+        run: |
+          python -m venv "$RUNNER_TEMP/drb-compat"
+          wheel="$(find "$PWD/dist-compat" -maxdepth 1 -name '*.whl' -print -quit)"
+          test -n "$wheel"
+          "$RUNNER_TEMP/drb-compat/bin/python" -m pip install --only-binary=:all: "${wheel}[sklearn]"
+          "$RUNNER_TEMP/drb-compat/bin/python" -m pip check
+          cd "$RUNNER_TEMP"
+          drb-compat/bin/python - <<'PY'
+          import sys
+          import numpy as np
+          import sklearn
+          from pkboost_sklearn import PKBoostClassifier
+
+          print(sys.version, np.__version__, sklearn.__version__)
+          rng = np.random.default_rng(42)
+          x = rng.normal(size=(64, 4))
+          y = (x[:, 0] > 0).astype(np.float64)
+          model = PKBoostClassifier(n_estimators=3, min_samples_split=4, random_state=42)
+          model.fit(x, y)
+          probabilities = np.asarray(model.predict_proba(x))
+          assert probabilities.shape == (64, 2)
+          assert np.isfinite(probabilities).all()
+          assert ((probabilities >= 0) & (probabilities <= 1)).all()
+          np.testing.assert_allclose(probabilities.sum(axis=1), 1)
+          assert model.predict(x).shape == (64,)
+          print("DRB sklearn wheel install, fit and prediction passed")
+          PY
