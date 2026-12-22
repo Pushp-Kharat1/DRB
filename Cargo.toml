@@ -119,8 +119,8 @@ features = ["derive"]
 [dependencies.serde_json]
 version = "1.0"
 
-[dependencies.simsimd]
-version = "6.5.5"
+[dependencies.numkong]
+version = "=7.8.7"
 
 [profile.release]
 opt-level = 3
