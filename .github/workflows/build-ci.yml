@@ -1,0 +1,77 @@
+name: Build and test DRB
+
+on:
+  pull_request:
+  push:
+    branches: [main, chore/build-ci]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Compile all configured Rust targets
+        run: |
+          rustup update stable --no-self-update
+          cargo +stable check --locked --all-targets
+      - name: Run Rust library unit tests
+        run: |
+          # The manifest enables PyO3's extension-module feature for wheels.
+          # Rust test executables instead need the embedded interpreter's linker flags.
+          python_libdir="$(python3.12 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')"
+          RUSTFLAGS="-L native=$python_libdir -l dylib=python3.12" cargo +stable test --locked --lib
+
+  linux-wheel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Build CPython 3.12 manylinux x86-64 wheel
+        uses: PyO3/maturin-action@86b9d133d34bc1b40018696f782949dac11bd380 # v1.49.4
+        with:
+          target: x86_64
+          manylinux: '2_28'
+          maturin-version: v1.13.0
+          args: --locked --release --out dist -i python3.12
+      - name: Test installed wheel in a clean environment
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/drb-smoke"
+          "$RUNNER_TEMP/drb-smoke/bin/python" -m pip install dist/*.whl scikit-learn
+          cd "$RUNNER_TEMP"
+          drb-smoke/bin/python - <<'PY'
+          import numpy as np
+          import pkboost
+          from pkboost_sklearn import PKBoostClassifier
+
+          rng = np.random.default_rng(42)
+          x = rng.normal(size=(64, 4))
+          y = (x[:, 0] > 0).astype(np.float64)
+          model = pkboost.PKBoostClassifier(
+              n_estimators=3, min_samples_split=4, random_seed=42
+          )
+          model.fit(x, y)
+          probabilities = np.asarray(model.predict_proba(x))
+          assert probabilities.shape == (64,)
+          assert np.isfinite(probabilities).all()
+          assert ((probabilities >= 0) & (probabilities <= 1)).all()
+          assert callable(PKBoostClassifier)
+          print("DRB wheel install, import, fit and prediction passed")
+          PY
+      - name: Upload tested wheel
+        # Fork PRs are tested but must not publish their binaries.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: drb-manylinux-x86_64-cp312
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 14
