@@ -38,11 +38,14 @@ fn distance_case(name: &str, a: &[f32], b: &[f32], diagnostic: bool,
     let within_tolerance = match (reference, measured) {
         (None, None) => true,
         (Some(r), Some(m)) if r.is_finite() && m.is_finite() => {
-            (m - r).abs() <= 5e-6 * r.abs() + 1e-35
+            // NumKong must preserve nonzero tiny products and finite large products.
+            // The ordinary absolute floor would mask tiny-value underflow.
+            let absolute_floor = if diagnostic { 0.0 } else { 1e-35 };
+            (m - r).abs() <= 5e-6 * r.abs() + absolute_floor
         }
         _ => false,
     };
-    if !diagnostic && !within_tolerance {
+    if !within_tolerance {
         errors.push(format!("{name}: scalar={reference:?}, backend={measured:?}"));
     }
     json!({
@@ -76,7 +79,7 @@ fn assignment_case(name: &str, rows: &[Vec<f32>], centroids: &[Vec<f32>],
     let x = Array2::from_shape_fn((rows.len(), ncols), |(i, j)| f64::from(rows[i][j]));
     let got = clf.assign_to_partitions_view(x.view());
     let expected: Vec<usize> = rows.iter().map(|row| scalar_assignment(row, centroids)).collect();
-    if !diagnostic && got != expected {
+    if got != expected {
         errors.push(format!("{name}: scalar assignments={expected:?}, backend={got:?}"));
     }
     let pair_distances: Vec<Vec<Value>> = rows.iter().map(|r| {
@@ -140,8 +143,9 @@ fn controlled_distance_and_assignment_parity() {
             distances.push(distance_case(&format!("identical_{len}_{scale:e}"), &a, &a, false, &mut errors));
         }
 
-        // Deliberately overflow/underflow f32 products. Report, don't pretend
-        // the scalar f64 oracle and a low-precision backend must agree.
+        // Intentionally require NumKong's f64-accurate behavior at f32-product
+        // overflow/underflow boundaries. The older SimSIMD result differed;
+        // the isolated three-version report preserves that evidence.
         let zero = vec![0.0; len];
         distances.push(distance_case(&format!("overflow_{len}"), &zero, &vec![1e20_f32; len], true, &mut errors));
         distances.push(distance_case(&format!("tiny_{len}"), &zero, &vec![1e-23_f32; len], true, &mut errors));
@@ -157,7 +161,15 @@ fn controlled_distance_and_assignment_parity() {
         // Put the slightly farther centroid first. If low-precision sums
         // round to a tie, production's strict < comparison keeps index 0.
         let near = vec![farther, vec![1.0; len]];
-        assignments.push(assignment_case(&format!("near_tie_{len}"), &[zero], &near, true, &mut errors));
+        assignments.push(assignment_case(&format!("near_tie_{len}"), &[zero.clone()], &near, true, &mut errors));
+
+        // Extreme distances also influence production centroid selection:
+        // older f32 accumulation produced inf/inf or zero/zero ties.
+        // For NumKong the second centroid is the actual nearer one.
+        let large = vec![vec![1e20_f32; len], vec![9e19_f32; len]];
+        assignments.push(assignment_case(&format!("overflow_route_{len}"), &[zero.clone()], &large, true, &mut errors));
+        let tiny = vec![vec![2e-23_f32; len], vec![1e-23_f32; len]];
+        assignments.push(assignment_case(&format!("underflow_route_{len}"), &[zero], &tiny, true, &mut errors));
     }
 
     // The production fallback treats a mismatched centroid as infinity.
@@ -179,7 +191,8 @@ fn controlled_distance_and_assignment_parity() {
     println!("DRB_PARITY_JSON {}", json!({
         "cpu": cpu, "backend": backend, "distances": distances,
         "assignments": assignments, "failures": errors,
-        "relative_tolerance": 5e-6, "absolute_tolerance": 1e-35
+        "relative_tolerance": 5e-6, "ordinary_absolute_tolerance": 1e-35,
+        "extreme_absolute_tolerance": 0.0
     }));
     assert!(errors.is_empty(), "Distance/assignment fixtures failed: {errors:?}");
 }
