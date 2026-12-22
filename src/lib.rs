@@ -24,21 +24,24 @@
 //! ```rust,no_run
 //! use pkboost::{OptimizedPKBoostShannon, calculate_pr_auc, calculate_roc_auc};
 //!
+//! use ndarray::array;
+//!
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     // Your data: Vec<Vec<f64>> for features, Vec<f64> for labels (0.0 or 1.0)
-//!     let x_train: Vec<Vec<f64>> = vec![vec![1.0, 2.0], vec![3.0, 4.0]];
-//!     let y_train: Vec<f64> = vec![0.0, 1.0];
-//!     let x_test: Vec<Vec<f64>> = vec![vec![1.5, 2.5]];
-//!     let y_test: Vec<f64> = vec![0.0];
+//!     // Features are an ndarray 2-D view; labels are 0.0 or 1.0.
+//!     let x_train = array![[1.0, 2.0], [3.0, 4.0]];
+//!     let y_train = array![0.0, 1.0];
+//!     let x_test = array![[1.5, 2.5]];
+//!     let y_test = vec![0.0];
 //!
 //!     // Create model with auto-tuning (recommended)
-//!     let mut model = OptimizedPKBoostShannon::auto(&x_train, &y_train);
+//!     let mut model = OptimizedPKBoostShannon::auto(x_train.view(), y_train.view());
 //!
 //!     // Train with optional validation set for early stopping
-//!     model.fit(&x_train, &y_train, None, true)?;
+//!     model.fit(x_train.view(), y_train.view(), None, true)?;
 //!
 //!     // Predict probabilities
-//!     let predictions = model.predict_proba(&x_test)?;
+//!     let predictions = model.predict_proba(x_test.view())?;
+//!     let predictions = predictions.to_vec();
 //!
 //!     // Evaluate
 //!     let pr_auc = calculate_pr_auc(&y_test, &predictions);
@@ -54,22 +57,25 @@
 //! ```rust,no_run
 //! use pkboost::MultiClassPKBoost;
 //!
+//! use ndarray::array;
+//!
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     let x_train: Vec<Vec<f64>> = vec![/* your data */];
-//!     let y_train: Vec<f64> = vec![0.0, 1.0, 2.0]; // Class labels: 0, 1, 2, ...
-//!     let x_test: Vec<Vec<f64>> = vec![/* test data */];
+//!     // Replace with your own data: one row per sample.
+//!     let x_train = array![[0.0, 1.0], [1.0, 0.0], [2.0, 2.0]];
+//!     let y_train = array![0.0, 1.0, 2.0]; // Class labels: 0, 1, 2, ...
+//!     let x_test = array![[0.1, 0.9]];
 //!
 //!     // Specify number of classes
 //!     let mut model = MultiClassPKBoost::new(3);
-//!    
+//!
 //!     // Train
-//!     model.fit(&x_train, &y_train, None, true)?;
+//!     model.fit(x_train.view(), y_train.view(), None, true)?;
 //!
 //!     // Get class probabilities [n_samples, n_classes]
-//!     let probs = model.predict_proba(&x_test)?;
-//!    
+//!     let probs = model.predict_proba(x_test.view())?;
+//!
 //!     // Or get predicted class indices
-//!     let predictions = model.predict(&x_test)?;
+//!     let predictions = model.predict(x_test.view())?;
 //!
 //!     Ok(())
 //! }
@@ -80,20 +86,23 @@
 //! ```rust,no_run
 //! use pkboost::{PKBoostRegressor, calculate_rmse, calculate_r2};
 //!
+//! use ndarray::array;
+//!
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     let x_train: Vec<Vec<f64>> = vec![/* your data */];
-//!     let y_train: Vec<f64> = vec![/* continuous targets */];
-//!     let x_test: Vec<Vec<f64>> = vec![/* test data */];
-//!     let y_test: Vec<f64> = vec![/* test targets */];
+//!     // Replace with your own data: one row per sample.
+//!     let x_train = array![[1.0], [2.0], [3.0], [4.0]];
+//!     let y_train = array![1.0, 2.0, 3.0, 4.0]; // continuous targets
+//!     let x_test = array![[2.5]];
+//!     let y_test = vec![2.5];
 //!
 //!     // Create regressor with auto configuration
-//!     let mut model = PKBoostRegressor::auto(&x_train, &y_train);
-//!    
+//!     let mut model = PKBoostRegressor::auto(x_train.view(), y_train.view());
+//!
 //!     // Train
-//!     model.fit(&x_train, &y_train, None, true)?;
+//!     model.fit(x_train.view(), y_train.view(), None, true)?;
 //!
 //!     // Predict
-//!     let predictions = model.predict(&x_test)?;
+//!     let predictions = model.predict(x_test.view())?.to_vec();
 //!
 //!     // Evaluate
 //!     let rmse = calculate_rmse(&y_test, &predictions);
@@ -111,20 +120,23 @@
 //! ```rust,no_run
 //! use pkboost::AdversarialLivingBooster;
 //!
+//! use ndarray::array;
+//!
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     let x_train: Vec<Vec<f64>> = vec![/* initial training data */];
-//!     let y_train: Vec<f64> = vec![/* initial labels */];
+//!     // Replace with your own initial data.
+//!     let x_train = array![[0.0, 1.0], [1.0, 0.0], [0.5, 0.5], [1.5, 1.5]];
+//!     let y_train = array![0.0, 1.0, 0.0, 1.0];
 //!
 //!     // Create adaptive model
-//!     let mut model = AdversarialLivingBooster::new(&x_train, &y_train);
-//!    
+//!     let mut model = AdversarialLivingBooster::new(x_train.view(), y_train.view());
+//!
 //!     // Initial training
-//!     model.fit_initial(&x_train, &y_train, None, true)?;
+//!     model.fit_initial(x_train.view(), y_train.view(), None, true)?;
 //!
 //!     // As new data arrives, observe it (model adapts automatically)
-//!     let x_new: Vec<Vec<f64>> = vec![/* new batch */];
-//!     let y_new: Vec<f64> = vec![/* new labels */];
-//!     model.observe_batch(&x_new, &y_new, true)?;
+//!     let x_new = array![[0.2, 0.8]];
+//!     let y_new = array![0.0];
+//!     model.observe_batch(x_new.view(), y_new.view(), true)?;
 //!
 //!     // Check model state
 //!     println!("Vulnerability score: {:.4}", model.get_vulnerability_score());
@@ -181,10 +193,14 @@
 //! PKBoost models implement `serde::Serialize` and `serde::Deserialize`:
 //!
 //! ```rust,no_run
+//! use ndarray::array;
 //! use pkboost::OptimizedPKBoostShannon;
 //!
+//! let x_train = array![[0.0, 1.0], [1.0, 0.0], [0.5, 0.5], [1.5, 1.5]];
+//! let y_train = array![0.0, 1.0, 0.0, 1.0];
+//!
 //! // Save model
-//! let model = OptimizedPKBoostShannon::auto(&x_train, &y_train);
+//! let model = OptimizedPKBoostShannon::auto(x_train.view(), y_train.view());
 //! let json = serde_json::to_string(&model)?;
 //! std::fs::write("model.json", json)?;
 //!

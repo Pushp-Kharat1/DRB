@@ -35,6 +35,19 @@ except ImportError:
     raise ImportError("PKBoost not installed. Run: pip install pkboost")
 
 
+def _reject_sample_weight(sample_weight):
+    """sample_weight is not implemented in the Rust backend yet.
+
+    Silently ignoring it would train an unweighted model that looks weighted,
+    so raise instead.
+    """
+    if sample_weight is not None:
+        raise NotImplementedError(
+            "sample_weight is not supported yet; the Rust backend does not "
+            "apply per-sample weights. Pass sample_weight=None."
+        )
+
+
 class PKBoostClassifier(BaseEstimator, ClassifierMixin):
     """
     Scikit-learn compatible PKBoost binary classifier.
@@ -167,6 +180,7 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
         self : object
             Fitted estimator.
         """
+        _reject_sample_weight(sample_weight)
         X, y = check_X_y(X, y, accept_sparse=False, dtype=np.float64)
         
         self.classes_ = unique_labels(y)
@@ -179,17 +193,13 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
                 f"Use PKBoostMultiClass for multi-class problems."
             )
         
-        y = y.astype(np.float64)
-        if not np.all(np.isin(y, [0, 1])):
-            y = (y == self.classes_[1]).astype(np.float64)
+        y = (y == self.classes_[1]).astype(np.float64)
         
         X_val, y_val = None, None
         if eval_set is not None:
             X_val, y_val = eval_set
             X_val = check_array(X_val, accept_sparse=False, dtype=np.float64)
-            y_val = y_val.astype(np.float64)
-            if not np.all(np.isin(y_val, [0, 1])):
-                y_val = (y_val == self.classes_[1]).astype(np.float64)
+            y_val = (y_val == self.classes_[1]).astype(np.float64)
         
         if self.auto:
             self._model = pkboost.PKBoostClassifier.auto()
@@ -349,6 +359,7 @@ class PKBoostRegressor(BaseEstimator, RegressorMixin):
     
     def fit(self, X, y, sample_weight=None, eval_set: Optional[tuple] = None, verbose: bool = False):
         """Fit the regressor."""
+        _reject_sample_weight(sample_weight)
         X, y = check_X_y(X, y, accept_sparse=False, dtype=np.float64, y_numeric=True)
         
         self.n_features_in_ = X.shape[1]
@@ -361,9 +372,9 @@ class PKBoostRegressor(BaseEstimator, RegressorMixin):
             y_val = y_val.astype(np.float64)
         
         if self.auto:
-            self._model = pkboost.PKBoostRegressorPy.auto()
+            self._model = pkboost.PKBoostRegressor.auto()
         else:
-            self._model = pkboost.PKBoostRegressorPy()
+            self._model = pkboost.PKBoostRegressor()
         
         X = np.ascontiguousarray(X, dtype=np.float64)
         y = np.ascontiguousarray(y, dtype=np.float64)

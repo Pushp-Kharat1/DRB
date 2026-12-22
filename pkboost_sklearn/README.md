@@ -22,8 +22,8 @@ X, y = make_classification(n_samples=1000, weights=[0.95, 0.05], random_state=42
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
 # Basic usage
-model = PKBoostClassifier(auto_tune=True, verbose=True)
-model.fit(X_train, y_train)
+model = PKBoostClassifier(auto=True, random_state=42)
+model.fit(X_train, y_train, verbose=True)
 y_pred = model.predict(X_test)
 print(f"Accuracy: {model.score(X_test, y_test):.4f}")
 
@@ -33,7 +33,7 @@ param_grid = {
     'learning_rate': [0.01, 0.05, 0.1],
     'max_depth': [4, 6, 8]
 }
-grid = GridSearchCV(PKBoostClassifier(auto_tune=False), param_grid, cv=3, scoring='roc_auc')
+grid = GridSearchCV(PKBoostClassifier(auto=False), param_grid, cv=3, scoring='roc_auc')
 grid.fit(X_train, y_train)
 print(f"Best params: {grid.best_params_}")
 ```
@@ -47,7 +47,7 @@ from sklearn.datasets import make_regression
 X, y = make_regression(n_samples=1000, n_features=10, random_state=42)
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
 
-model = PKBoostRegressor(auto_tune=True)
+model = PKBoostRegressor(auto=True)
 model.fit(X_train, y_train)
 print(f"R² Score: {model.score(X_test, y_test):.4f}")
 ```
@@ -75,7 +75,7 @@ from pkboost_sklearn import PKBoostClassifier
 
 pipeline = Pipeline([
     ('scaler', StandardScaler()),
-    ('classifier', PKBoostClassifier(auto_tune=True))
+    ('classifier', PKBoostClassifier(auto=True))
 ])
 
 pipeline.fit(X_train, y_train)

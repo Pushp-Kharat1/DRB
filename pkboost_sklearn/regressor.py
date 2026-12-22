@@ -5,7 +5,7 @@ from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.utils.validation import check_X_y, check_array, check_is_fitted
 
 try:
-    from pkboost import PKBoostRegressorPy as _PKBoostRegressor
+    from pkboost import PKBoostRegressor as _PKBoostRegressor
 except ImportError:
     raise ImportError("PKBoost not installed. Run: pip install pkboost")
 

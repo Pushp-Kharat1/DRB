@@ -6,7 +6,7 @@ from sklearn.utils.validation import check_X_y, check_array, check_is_fitted
 from sklearn.utils.multiclass import unique_labels
 
 try:
-    from pkboost import PKBoostMultiClassPy as _PKBoostMultiClass
+    from pkboost import PKBoostMultiClass as _PKBoostMultiClass
 except ImportError:
     raise ImportError("PKBoost not installed. Run: pip install pkboost")
 

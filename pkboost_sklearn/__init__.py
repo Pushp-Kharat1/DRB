@@ -49,10 +49,12 @@ from .sklearn_interface import (
     PKBoostRegressor,
     PKBoostAdaptiveClassifier
 )
+from .multiclass import PKBoostMultiClass
 
 __all__ = [
     'PKBoostClassifier',
     'PKBoostRegressor',
+    'PKBoostMultiClass',
     'PKBoostAdaptiveClassifier',
     '__version__',
 ]
@@ -113,5 +115,6 @@ def check_for_updates():
         # Silently fail if offline, timeout, or other errors to be non-intrusive
         pass
 
-# Check for updates on import
-check_for_updates()
+# Update checks are opt-in: call check_for_updates() explicitly.
+# They are no longer run on import, because that made a network request
+# every time the package was imported.

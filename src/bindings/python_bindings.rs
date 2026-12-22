@@ -51,6 +51,8 @@ fn to_readonly_array1<'py>(
 pub struct PKBoostClassifier {
     model: Option<OptimizedPKBoostShannon>,
     fitted: bool,
+    /// Seed requested before the model exists (auto mode). Applied in `fit`.
+    pending_seed: Option<u64>,
 }
 
 #[pymethods]
@@ -98,10 +100,14 @@ impl PKBoostClassifier {
         Self {
             model: Some(model),
             fitted: false,
+            pending_seed: None,
         }
     }
 
     fn set_random_seed(&mut self, seed: u64) {
+        // Always record the seed: in auto mode there is no model yet, so it
+        // must survive until fit() builds one.
+        self.pending_seed = Some(seed);
         if let Some(model) = self.model.as_mut() {
             model.random_seed = Some(seed);
         }
@@ -112,6 +118,7 @@ impl PKBoostClassifier {
         Self {
             model: None,
             fitted: false,
+            pending_seed: None,
         }
     }
 
@@ -145,7 +152,9 @@ impl PKBoostClassifier {
 
         // Initialize model if using auto mode
         if self.model.is_none() {
-            self.model = Some(OptimizedPKBoostShannon::auto(x_view, y_view));
+            let mut auto_model = OptimizedPKBoostShannon::auto(x_view, y_view);
+            auto_model.random_seed = self.pending_seed;
+            self.model = Some(auto_model);
         }
 
         // Fit model - Rayon provides internal parallelism
@@ -275,6 +284,7 @@ impl PKBoostClassifier {
         Ok(Self {
             model: Some(model),
             fitted: true,
+            pending_seed: None,
         })
     }
 
@@ -299,6 +309,7 @@ impl PKBoostClassifier {
         Ok(Self {
             model: Some(model),
             fitted: true,
+            pending_seed: None,
         })
     }
 
@@ -328,6 +339,7 @@ impl PKBoostClassifier {
         Ok(Self {
             model: Some(model),
             fitted: true,
+            pending_seed: None,
         })
     }
 }
