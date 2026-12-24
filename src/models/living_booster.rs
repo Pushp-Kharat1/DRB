@@ -2,8 +2,8 @@
 // The idea is to detect when the model starts failing and trigger a metamorphosis
 // to prune bad trees and grow new ones on recent data
 
-use crate::constants::METAMORPHOSIS_PERFORMANCE_THRESHOLD;
 use crate::adversarial::{AdversarialEnsemble, Vulnerability};
+use crate::constants::METAMORPHOSIS_PERFORMANCE_THRESHOLD;
 use crate::metabolism::FeatureMetabolism;
 use crate::metrics::calculate_pr_auc;
 use crate::model::OptimizedPKBoostShannon;
@@ -251,7 +251,10 @@ impl AdversarialLivingBooster {
         self.metamorphosis_count = 0;
         self.metabolism = FeatureMetabolism::new(x.ncols());
         self.recent_pr_aucs.clear();
-        self.adversary.recent_vulnerabilities.clear();
+        self.adversary = AdversarialEnsemble::new(y.sum() / y.len() as f64);
+        self.baseline_vulnerability = 0.0;
+        self.vulnerability_alert_threshold = 0.02;
+        self.vulnerability_metamorphosis_threshold = 0.03;
         self.baseline_pr_auc = 0.0;
 
         // Calibrate vulnerability thresholds on validation set
@@ -298,7 +301,11 @@ impl AdversarialLivingBooster {
         if n_samples == 0 {
             return Ok(());
         }
-        if self.primary.histogram_builder.as_ref().map(|h| h.n_bins_per_feature.len())
+        if self
+            .primary
+            .histogram_builder
+            .as_ref()
+            .map(|h| h.n_bins_per_feature.len())
             != Some(x.ncols())
         {
             return Err("Expected the fitted model's feature count".into());
@@ -689,7 +696,9 @@ mod rollback_tests {
         });
         let y = x.column(1).to_owned();
         model.metamorphosis_cooldown = usize::MAX;
-        model.observe_batch(x.slice(s![..3000, ..]), y.slice(s![..3000]), false).unwrap();
+        model
+            .observe_batch(x.slice(s![..3000, ..]), y.slice(s![..3000]), false)
+            .unwrap();
         // Force the real Alert -> Metamorphosis transition independently of model quality.
         model.state = SystemState::Alert { checks_in_alert: 1 };
         model.baseline_pr_auc = 0.9;
@@ -697,10 +706,14 @@ mod rollback_tests {
         model.update_state(false);
         assert_eq!(model.state, SystemState::Metamorphosis);
         assert_eq!(model.triggered_at, 3000);
-        model.observe_batch(x.slice(s![3000..4999, ..]), y.slice(s![3000..4999]), false).unwrap();
+        model
+            .observe_batch(x.slice(s![3000..4999, ..]), y.slice(s![3000..4999]), false)
+            .unwrap();
         assert_eq!(model.trace.added, 0);
         assert_eq!(model.get_metamorphosis_count(), 0);
-        model.observe_batch(x.slice(s![4999.., ..]), y.slice(s![4999..]), false).unwrap();
+        model
+            .observe_batch(x.slice(s![4999.., ..]), y.slice(s![4999..]), false)
+            .unwrap();
         assert_eq!(model.state, SystemState::Normal);
         assert!(model.trace.added > 0);
         assert_eq!(model.trace.fit, (256..3256).collect::<Vec<_>>());
@@ -730,6 +743,25 @@ mod rollback_tests {
         model.finish_candidate(checkpoint, 0.5, Ok(2.0 / 3.0), false).unwrap();
         assert_eq!(model.get_metamorphosis_count(), 1);
         assert_eq!(model.baseline_pr_auc, 2.0 / 3.0);
+    }
+
+    #[test]
+    fn refitting_cancels_pending_gate_and_forgets_old_labels() {
+        let mut model = fitted();
+        let x = Array2::from_shape_fn((256, 2), |(i, j)| {
+            if j == 0 { i as f64 } else { (i % 2) as f64 }
+        });
+        let y = x.column(1).to_owned();
+        model.observe_batch(x.view(), y.view(), false).unwrap();
+        model.state = SystemState::Metamorphosis;
+        model.triggered_at = model.observations_count;
+        model.baseline_pr_auc = 0.8;
+        model.fit_initial(x.view(), y.view(), None, false).unwrap();
+        assert!(model.recent_x.is_empty() && model.recent_y.is_empty());
+        assert_eq!(model.state, SystemState::Normal);
+        assert_eq!(model.observations_count, 0);
+        assert_eq!(model.baseline_pr_auc, 0.0);
+        assert_eq!(model.get_vulnerability_score(), 0.0);
     }
 
     #[test]

@@ -219,7 +219,11 @@ impl AdaptiveRegressor {
         if n_samples == 0 {
             return Ok(());
         }
-        if self.primary.histogram_builder.as_ref().map(|h| h.n_bins_per_feature.len())
+        if self
+            .primary
+            .histogram_builder
+            .as_ref()
+            .map(|h| h.n_bins_per_feature.len())
             != Some(x.ncols())
         {
             return Err("Expected the fitted model's feature count".into());
@@ -668,6 +672,7 @@ impl AdaptiveRegressor {
                 #[cfg(test)]
                 {
                     self.trace.after = gate.ids();
+                    self.trace.candidate_predictions = after.to_vec();
                 }
                 Ok(Some(calculate_rmse(&gate.y, after.as_slice().unwrap())))
             });
@@ -855,7 +860,9 @@ mod rollback_tests {
         });
         let y = x.column(1).to_owned();
         model.metamorphosis_cooldown = usize::MAX;
-        model.observe_batch(x.slice(s![..3000, ..]), y.slice(s![..3000]), false).unwrap();
+        model
+            .observe_batch(x.slice(s![..3000, ..]), y.slice(s![..3000]), false)
+            .unwrap();
         // Force the real Alert -> Metamorphosis transition independently of model quality.
         model.state = SystemState::Alert { checks_in_alert: 1 };
         model.baseline_rmse = 0.1;
@@ -863,14 +870,48 @@ mod rollback_tests {
         model.update_state(false);
         assert_eq!(model.state, SystemState::Metamorphosis);
         assert_eq!(model.triggered_at, 3000);
-        model.observe_batch(x.slice(s![3000..4999, ..]), y.slice(s![3000..4999]), false).unwrap();
+        model
+            .observe_batch(x.slice(s![3000..4999, ..]), y.slice(s![3000..4999]), false)
+            .unwrap();
         assert_eq!(model.trace.added, 0);
         assert_eq!(model.get_metamorphosis_count(), 0);
-        model.observe_batch(x.slice(s![4999.., ..]), y.slice(s![4999..]), false).unwrap();
+        model
+            .observe_batch(x.slice(s![4999.., ..]), y.slice(s![4999..]), false)
+            .unwrap();
         assert_eq!(model.state, SystemState::Normal);
         assert!(model.trace.added > 0);
         assert_eq!(model.trace.fit, (256..3256).collect::<Vec<_>>());
         assert_eq!(model.trace.before, (3256..5256).collect::<Vec<_>>());
         assert_eq!(model.trace.after, model.trace.before);
+    }
+
+    #[test]
+    fn gate_targets_do_not_select_tree_count_or_change_predictions() {
+        let fit = Window {
+            x: Array2::from_shape_fn((1000, 2), |(i, j)| {
+                if j == 0 { (256 + i) as f64 } else { (i % 2) as f64 }
+            }),
+            y: (0..1000).map(|i| (i % 2) as f64).collect(),
+        };
+        let run = |target: f64| {
+            let mut model = fitted();
+            model.baseline_rmse = 1.0;
+            let gate = Window {
+                x: Array2::from_shape_fn((2000, 2), |(i, j)| {
+                    if j == 0 { (1256 + i) as f64 } else { (i % 2) as f64 }
+                }),
+                y: vec![target; 2000],
+            };
+            model.execute_metamorphosis(&fit, &gate, false).unwrap();
+            assert!(model.trace.added > 0);
+            assert_eq!(model.trace.candidate_predictions.len(), 2000);
+            model.trace
+        };
+        let a = run(0.5);
+        let b = run(100.0);
+        assert_eq!(a.added, b.added);
+        for (x, y) in a.candidate_predictions.iter().zip(&b.candidate_predictions) {
+            assert!((x - y).abs() < 1e-10);
+        }
     }
 }

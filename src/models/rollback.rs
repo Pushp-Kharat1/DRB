@@ -37,6 +37,7 @@ pub(crate) struct Trace {
     pub before: Vec<usize>,
     pub after: Vec<usize>,
     pub added: usize,
+    pub candidate_predictions: Vec<f64>,
 }
 
 #[cfg(test)]
