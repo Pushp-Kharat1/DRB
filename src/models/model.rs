@@ -17,6 +17,28 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
+// StdRng's StandardUniform<f64> consumes a u64 and uses its high 53 bits.
+// Fill an exact number of u64 words at a time, compare the integer mantissas
+// to ceil(p * 2^53), and preserve the same RNG stream and sorted row order.
+// Explicit regression tests compare against rand::random::<f64>(), including
+// odd u32 offsets, tails, endpoint probabilities and subsequent RNG state.
+fn sample_rows_batched(rng: &mut StdRng, n: usize, p: f64, out: &mut Vec<usize>) {
+    let cutoff = (p * ((1u64 << 53) as f64)).ceil() as u64;
+    let mut scratch = [0u64; 1024];
+    out.clear();
+    let mut offset = 0;
+    while offset < n {
+        let len = (n - offset).min(scratch.len());
+        rng.fill(&mut scratch[..len]);
+        for (i, &bits) in scratch[..len].iter().enumerate() {
+            if bits >> 11 < cutoff {
+                out.push(offset + i);
+            }
+        }
+        offset += len;
+    }
+}
+
 // Builder pattern for creating models with custom hyperparameters
 pub struct PKBoostBuilder {
     n_estimators: Option<usize>,
@@ -486,15 +508,8 @@ impl OptimizedPKBoostShannon {
             let t_sub = profile_start();
             let sample_size = (self.subsample * n_samples as f64) as usize;
             if sample_size < n_samples {
-                sample_indices.clear();
-                // Fast sorted subsampling: coin flip / Bernoulli selection
-                // Generates samples directly in increasing order without shuffle + sort!
-                let p = self.subsample;
-                for i in 0..n_samples {
-                    if rng.random::<f64>() < p {
-                        sample_indices.push(i);
-                    }
-                }
+                // Same sorted Bernoulli sample and exact seeded RNG stream.
+                sample_rows_batched(&mut rng, n_samples, self.subsample, &mut sample_indices);
                 if sample_indices.is_empty() {
                     sample_indices.extend(0..n_samples);
                 }
@@ -833,22 +848,75 @@ pub fn train_with_overrides(
 }
 
 #[cfg(test)]
+mod batched_sample_tests {
+    use super::*;
+    #[test]
+    fn bulk_sampling_preserves_exact_draws_and_rng_state() {
+        for seed in [0, 42, 99, u64::MAX] {
+            for offset in 0..3 {
+                for n in [0, 1, 2, 7, 8, 1023, 1024, 1025, 4099] {
+                    for p in [
+                        f64::NAN,
+                        -0.1,
+                        0.0,
+                        f64::from_bits(1),
+                        1.0 / (1u64 << 53) as f64,
+                        0.2,
+                        0.8,
+                        0.9999999999999999,
+                        1.0,
+                    ] {
+                        let mut a = StdRng::seed_from_u64(seed);
+                        let mut b = StdRng::seed_from_u64(seed);
+                        for _ in 0..offset {
+                            assert_eq!(a.random::<u32>(), b.random::<u32>());
+                        }
+                        let expect: Vec<usize> = (0..n).filter(|_| a.random::<f64>() < p).collect();
+                        let mut actual = Vec::with_capacity(n);
+                        sample_rows_batched(&mut b, n, p, &mut actual);
+                        assert_eq!(expect, actual, "seed {seed} offset {offset} n {n} p {p}");
+                        for _ in 0..4 {
+                            assert_eq!(a.random::<u64>(), b.random::<u64>());
+                        }
+                        let mut fa: Vec<usize> = (0..23).collect();
+                        let mut fb = fa.clone();
+                        fa.shuffle(&mut a);
+                        fb.shuffle(&mut b);
+                        assert_eq!(fa, fb);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 mod rng_migration_tests {
     use super::*;
     use ndarray::Array2;
 
     #[test]
     fn seeded_binary_subsampling_is_repeatable() {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .unwrap();
         pool.install(|| {
-            let x = Array2::from_shape_fn((128, 4), |(i, j)| ((i * (j + 3) + j * 11) % 127) as f64 / 127.0);
+            let x = Array2::from_shape_fn((128, 4), |(i, j)| {
+                ((i * (j + 3) + j * 11) % 127) as f64 / 127.0
+            });
             let y = Array1::from_iter((0..128).map(|i| if x[[i, 0]] > 0.5 { 1.0 } else { 0.0 }));
             let fit = |seed| {
                 let mut model = PKBoostBuilder::new()
-                    .n_estimators(12).max_depth(3).min_samples_split(4)
-                    .min_child_weight(0.1).gamma(0.0)
-                    .subsample(0.75).colsample_bytree(0.75)
-                    .random_seed(seed).build();
+                    .n_estimators(12)
+                    .max_depth(3)
+                    .min_samples_split(4)
+                    .min_child_weight(0.1)
+                    .gamma(0.0)
+                    .subsample(0.75)
+                    .colsample_bytree(0.75)
+                    .random_seed(seed)
+                    .build();
                 model.fit(x.view(), y.view(), None, false).unwrap();
                 assert_eq!(model.trees.len(), 12);
                 model.predict_proba(x.view()).unwrap()
