@@ -477,7 +477,7 @@ impl OptimizedPKBoostShannon {
         let mut hess = vec![0.0f64; n_samples];
         let mut rng: StdRng = match self.random_seed {
             Some(seed) => StdRng::seed_from_u64(seed),
-            None => StdRng::from_entropy(),
+            None => rand::make_rng::<StdRng>(),
         };
 
         // boosting iterations
@@ -491,7 +491,7 @@ impl OptimizedPKBoostShannon {
                 // Generates samples directly in increasing order without shuffle + sort!
                 let p = self.subsample;
                 for i in 0..n_samples {
-                    if rng.gen::<f64>() < p {
+                    if rng.random::<f64>() < p {
                         sample_indices.push(i);
                     }
                 }
@@ -830,4 +830,34 @@ pub fn train_with_overrides(
     let mut model = builder.build_with_data(x_train, y_train);
     model.fit(x_train, y_train, None, verbose)?;
     Ok(model)
+}
+
+#[cfg(test)]
+mod rng_migration_tests {
+    use super::*;
+    use ndarray::Array2;
+
+    #[test]
+    fn seeded_binary_subsampling_is_repeatable() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+        pool.install(|| {
+            let x = Array2::from_shape_fn((128, 4), |(i, j)| ((i * (j + 3) + j * 11) % 127) as f64 / 127.0);
+            let y = Array1::from_iter((0..128).map(|i| if x[[i, 0]] > 0.5 { 1.0 } else { 0.0 }));
+            let fit = |seed| {
+                let mut model = PKBoostBuilder::new()
+                    .n_estimators(12).max_depth(3).min_samples_split(4)
+                    .min_child_weight(0.1).gamma(0.0)
+                    .subsample(0.75).colsample_bytree(0.75)
+                    .random_seed(seed).build();
+                model.fit(x.view(), y.view(), None, false).unwrap();
+                assert_eq!(model.trees.len(), 12);
+                model.predict_proba(x.view()).unwrap()
+            };
+            let a = fit(1234);
+            let b = fit(1234);
+            assert!(a.iter().all(|p| p.is_finite() && (0.0..=1.0).contains(p)));
+            assert!(a.iter().any(|p| (p - a[0]).abs() > 1e-9));
+            assert_eq!(a, b);
+        });
+    }
 }
