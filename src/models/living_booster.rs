@@ -2,16 +2,17 @@
 // The idea is to detect when the model starts failing and trigger a metamorphosis
 // to prune bad trees and grow new ones on recent data
 
+use crate::constants::METAMORPHOSIS_PERFORMANCE_THRESHOLD;
 use crate::adversarial::{AdversarialEnsemble, Vulnerability};
 use crate::metabolism::FeatureMetabolism;
 use crate::metrics::calculate_pr_auc;
 use crate::model::OptimizedPKBoostShannon;
 use crate::optimized_data::TransposedData;
+use crate::rollback::{self, Window};
 use crate::tree::{OptimizedTreeShannon, TreeParams};
-use ndarray::{Array1, Array2, ArrayView1, ArrayView2};
+use ndarray::{Array1, ArrayView1, ArrayView2};
 use rayon::prelude::*;
 use std::collections::VecDeque;
-use std::time::Instant;
 
 // State machine for the model - tracks if we're doing ok or need to adapt
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -120,6 +121,9 @@ pub struct AdversarialLivingBooster {
     baseline_vulnerability: f64,
     consecutive_vulnerable_checks: usize,
     observations_count: usize,
+    triggered_at: usize,
+    #[cfg(test)]
+    trace: rollback::Trace,
     metamorphosis_count: usize,   // how many times we've adapted
     recent_x: VecDeque<Vec<f64>>, // rolling buffer of recent samples (keep as Vec for streaming)
     recent_y: VecDeque<f64>,
@@ -208,6 +212,9 @@ impl AdversarialLivingBooster {
             baseline_vulnerability: 0.0,
             consecutive_vulnerable_checks: 0,
             observations_count: 0,
+            triggered_at: 0,
+            #[cfg(test)]
+            trace: rollback::Trace::default(),
             metamorphosis_count: 0,
             recent_x: VecDeque::with_capacity(buffer_sz),
             recent_y: VecDeque::with_capacity(buffer_sz),
@@ -233,6 +240,19 @@ impl AdversarialLivingBooster {
             println!("Initial training: adversarial living booster");
         }
         self.primary.fit(x, y, eval_set, verbose)?;
+        // A new fit invalidates any outstanding gate and stream history.
+        self.recent_x.clear();
+        self.recent_y.clear();
+        self.state = SystemState::Normal;
+        self.observations_count = 0;
+        self.triggered_at = 0;
+        self.iterations_since_metamorphosis = 0;
+        self.consecutive_vulnerable_checks = 0;
+        self.metamorphosis_count = 0;
+        self.metabolism = FeatureMetabolism::new(x.ncols());
+        self.recent_pr_aucs.clear();
+        self.adversary.recent_vulnerabilities.clear();
+        self.baseline_pr_auc = 0.0;
 
         // Calibrate vulnerability thresholds on validation set
         if let Some((x_val, y_val)) = eval_set {
@@ -272,6 +292,22 @@ impl AdversarialLivingBooster {
         let y_slice = y.as_slice().ok_or("y must be contiguous")?;
         let n_samples = x.nrows();
 
+        if n_samples != y_slice.len() {
+            return Err("Observation and label counts differ".into());
+        }
+        if n_samples == 0 {
+            return Ok(());
+        }
+        if self.primary.histogram_builder.as_ref().map(|h| h.n_bins_per_feature.len())
+            != Some(x.ncols())
+        {
+            return Err("Expected the fitted model's feature count".into());
+        }
+        if !y_slice.iter().all(|label| label.is_finite()) {
+            return Err("Observation labels must be finite".into());
+        }
+        // Predict before mutating stream state.
+        let batch_predictions = self.primary.predict_proba(x)?;
         self.observations_count += n_samples;
         self.iterations_since_metamorphosis += n_samples;
 
@@ -286,8 +322,7 @@ impl AdversarialLivingBooster {
             self.recent_y.push_back(y_slice[i]);
         }
 
-        let primary_preds = self.primary.predict_proba(x)?;
-        let preds_slice = primary_preds.as_slice().unwrap();
+        let preds_slice = batch_predictions.as_slice().unwrap();
 
         // Track PR-AUC for performance-based triggering
         let batch_pr_auc = calculate_pr_auc(y_slice, preds_slice);
@@ -316,15 +351,17 @@ impl AdversarialLivingBooster {
             );
         }
 
-        if let SystemState::Metamorphosis = self.state {
-            if verbose {
-                println!(
-                    "Metamorphosis triggered at observation {}",
-                    self.observations_count
-                );
+        if self.state == SystemState::Metamorphosis {
+            if let Some((fit, gate)) = rollback::split(
+                &self.recent_x,
+                &self.recent_y,
+                self.observations_count - self.triggered_at,
+            ) {
+                self.state = SystemState::Normal;
+                self.consecutive_vulnerable_checks = 0;
+                self.iterations_since_metamorphosis = 0;
+                self.execute_metamorphosis(&fit, &gate, verbose)?;
             }
-            self.execute_metamorphosis(verbose)?;
-            self.iterations_since_metamorphosis = 0;
         }
 
         if verbose && self.observations_count % 5000 < n_samples {
@@ -389,6 +426,7 @@ impl AdversarialLivingBooster {
                             println!("Metamorphosis: vulnerability {:.4} and performance degraded for {} checks",
                                 vuln_score, checks_in_alert + 1);
                         }
+                        self.triggered_at = self.observations_count;
                         self.state = SystemState::Metamorphosis;
                     } else {
                         self.state = SystemState::Alert {
@@ -413,159 +451,92 @@ impl AdversarialLivingBooster {
         }
     }
 
-    // the actual metamorphosis - prune bad trees and grow new ones
-    fn execute_metamorphosis(&mut self, verbose: bool) -> Result<(), String> {
-        let metamorphosis_start = Instant::now();
-
-        // CHECKPOINT: Save state before metamorphosis
-        let checkpoint_trees = self.primary.trees.clone();
-        let checkpoint_pr_auc = self.baseline_pr_auc;
-
-        let dead_features = self.metabolism.get_dead_features();
-
-        if verbose {
-            println!(
-                "  - Checkpointing {} trees before metamorphosis",
-                checkpoint_trees.len()
-            );
-            println!("  - Dead features: {:?}", dead_features);
-            println!("  - Buffer: {} samples", self.recent_x.len());
+    fn gate_score(&self, gate: &Window) -> Result<f64, String> {
+        let preds = self.primary.predict_proba(gate.x.view())?;
+        if !preds.iter().all(|p| p.is_finite()) {
+            return Err("Non-finite rollback prediction".into());
         }
+        Ok(calculate_pr_auc(&gate.y, preds.as_slice().unwrap()))
+    }
 
-        // Only prune if we have dead features, otherwise just retrain
-        let pruned_count = if !dead_features.is_empty() {
-            let count = self.primary.prune_trees(&dead_features, 0.8);
+    fn execute_metamorphosis(
+        &mut self,
+        fit: &Window,
+        gate: &Window,
+        verbose: bool,
+    ) -> Result<(), String> {
+        // AP cannot distinguish candidates with only one class. Keep the
+        // incumbent and wait for a new trigger rather than reusing the gate.
+        if !gate.y.iter().all(|v| v.is_finite())
+            || !gate.y.iter().any(|&v| v > 0.5)
+            || !gate.y.iter().any(|&v| v <= 0.5)
+        {
             if verbose {
-                println!("  - Pruned {} trees", count);
+                println!("Skipping adaptation: rollback requires both classes");
             }
-            count
-        } else {
+            return Ok(());
+        }
+        let before = self.gate_score(gate)?;
+        #[cfg(test)]
+        {
+            self.trace.before = gate.ids();
+        }
+        let checkpoint = self.primary.trees.clone();
+        let dead = self.metabolism.get_dead_features();
+        let pruned = if dead.is_empty() {
             0
+        } else {
+            self.primary.prune_trees(&dead, 0.8)
         };
-
-        // Always add new trees on recent data
-        if self.recent_x.len() > 1000 {
-            let n_new_trees = if pruned_count > 0 {
-                pruned_count.min(10)
-            } else {
-                5
-            };
-
-            if verbose {
-                println!("  - Adding {} new trees on buffer data", n_new_trees);
-            }
-
-            match self.add_incremental_trees(n_new_trees, verbose) {
-                Ok(added) => {
-                    if verbose {
-                        println!("  - Added {} trees", added);
-                    }
+        let count = if pruned == 0 { 5 } else { pruned.min(10) };
+        let candidate = self
+            .add_incremental_trees(fit, count, verbose)
+            .and_then(|_| {
+                let score = self.gate_score(gate)?;
+                #[cfg(test)]
+                {
+                    self.trace.after = gate.ids();
                 }
-                Err(e) => {
-                    if verbose {
-                        println!("  - Error: {}", e);
-                    }
-                    // Rollback on error
-                    self.primary.trees = checkpoint_trees;
-                    self.state = SystemState::Normal;
-                    self.consecutive_vulnerable_checks = 0;
-                    return Err(e);
-                }
-            }
-        }
+                Ok(score)
+            });
+        self.finish_candidate(checkpoint, before, candidate, verbose)
+    }
 
-        // VALIDATION: Test metamorphosis quality on held-out buffer data
-        let validation_size = 2000.min(self.recent_x.len() / 2);
-        if validation_size > 100 {
-            // Convert buffer slice to Array2 for validation
-            let val_x_vec: Vec<Vec<f64>> = self
-                .recent_x
-                .iter()
-                .rev()
-                .take(validation_size)
-                .cloned()
-                .collect();
-            let val_y: Vec<f64> = self
-                .recent_y
-                .iter()
-                .rev()
-                .take(validation_size)
-                .cloned()
-                .collect();
-
-            let val_x_array = vec_to_array2(&val_x_vec);
-            let post_meta_preds = self.primary.predict_proba(val_x_array.view())?;
-            let post_meta_pr_auc = calculate_pr_auc(&val_y, post_meta_preds.as_slice().unwrap());
-
-            // ROLLBACK if performance degraded by more than 2%
-            let performance_threshold = 0.98;
-            if post_meta_pr_auc < checkpoint_pr_auc * performance_threshold {
-                if verbose {
-                    println!("Rollback: metamorphosis degraded performance");
-                    println!(
-                        "     Before: {:.4}, After: {:.4}",
-                        checkpoint_pr_auc, post_meta_pr_auc
-                    );
-                    println!("     Restoring {} trees", checkpoint_trees.len());
-                }
-                self.primary.trees = checkpoint_trees;
-                self.state = SystemState::Normal;
-                self.consecutive_vulnerable_checks = 0;
-                self.adversary.recent_vulnerabilities.clear();
-                return Ok(());
-            }
-
-            // SUCCESS: Update baseline with new performance
-            self.baseline_pr_auc = post_meta_pr_auc;
-
-            if verbose {
-                println!(
-                    "Performance maintained: {:.4} -> {:.4}",
-                    checkpoint_pr_auc, post_meta_pr_auc
-                );
-            }
-        }
-
-        self.metamorphosis_count += 1;
-        self.state = SystemState::Normal;
-        self.consecutive_vulnerable_checks = 0;
+    fn finish_candidate(
+        &mut self,
+        checkpoint: Vec<OptimizedTreeShannon>,
+        before: f64,
+        candidate: Result<f64, String>,
+        verbose: bool,
+    ) -> Result<(), String> {
         self.adversary.recent_vulnerabilities.clear();
-
-        let metamorphosis_time = metamorphosis_start.elapsed();
-
-        if verbose {
-            println!("Metamorphosis complete");
-            println!("  - Active trees: {}", self.primary.trees.len());
-            println!("  - Total metamorphoses: {}", self.metamorphosis_count);
-            println!("  - Took: {:.2}s", metamorphosis_time.as_secs_f64());
-            println!();
+        match candidate {
+            Ok(after) if after.is_finite() && after >= before * METAMORPHOSIS_PERFORMANCE_THRESHOLD => {
+                self.baseline_pr_auc = after;
+                self.metamorphosis_count += 1;
+                if verbose {
+                    println!("Accepted: AP {before:.4} -> {after:.4}");
+                }
+            }
+            other => {
+                self.primary.trees = checkpoint;
+                let after = other?;
+                if verbose {
+                    println!("Rollback: AP {before:.4} -> {after:.4}");
+                }
+            }
         }
-
         Ok(())
     }
 
-    // train new trees on recent data from the buffer
-    fn add_incremental_trees(&mut self, n_trees: usize, verbose: bool) -> Result<usize, String> {
-        let buffer_x_vec: Vec<Vec<f64>> = self.recent_x.iter().cloned().collect();
-        let buffer_y: Vec<f64> = self.recent_y.iter().cloned().collect();
-
-        // need enough data to train on
-        if buffer_x_vec.len() < 1000 {
-            return Err(format!(
-                "Insufficient data in buffer for retraining: {} samples",
-                buffer_x_vec.len()
-            ));
-        }
-
-        if verbose {
-            println!(
-                "    - Retraining on {} recent samples from buffer",
-                buffer_x_vec.len()
-            );
-        }
-
-        // Convert to Array2 for predictions
-        let buffer_x = vec_to_array2(&buffer_x_vec);
+    fn add_incremental_trees(
+        &mut self,
+        fit: &Window,
+        n_trees: usize,
+        verbose: bool,
+    ) -> Result<usize, String> {
+        let buffer_y = &fit.y;
+        let buffer_x = &fit.x;
 
         // get current predictions and convert to log-odds for gradient boosting
         let current_probs = self.primary.predict_proba(buffer_x.view())?;
@@ -626,16 +597,24 @@ impl AdversarialLivingBooster {
             let grad =
                 self.primary
                     .loss_fn
-                    .gradient(&buffer_y, &raw_preds, self.primary.scale_pos_weight);
+                    .gradient(buffer_y, &raw_preds, self.primary.scale_pos_weight);
             let hess =
                 self.primary
                     .loss_fn
-                    .hessian(&buffer_y, &raw_preds, self.primary.scale_pos_weight);
+                    .hessian(buffer_y, &raw_preds, self.primary.scale_pos_weight);
 
             let mut new_tree = OptimizedTreeShannon::new(self.primary.max_depth);
+            #[cfg(test)]
+            {
+                self.trace.fit = sample_indices
+                    .iter()
+                    .map(|&i| buffer_x[[i, 0]] as usize)
+                    .collect();
+                self.trace.added += 1;
+            }
             new_tree.fit_optimized(
                 &transposed_data,
-                &buffer_y,
+                buffer_y,
                 &grad,
                 &hess,
                 &sample_indices,
@@ -682,18 +661,88 @@ impl AdversarialLivingBooster {
     }
 }
 
-/// Helper to convert Vec<Vec<f64>> to Array2 (for internal buffer operations)
-fn vec_to_array2(rows: &[Vec<f64>]) -> Array2<f64> {
-    if rows.is_empty() {
-        return Array2::zeros((0, 0));
+#[cfg(test)]
+mod rollback_tests {
+    use super::*;
+    use ndarray::{s, Array2};
+
+    fn fitted() -> AdversarialLivingBooster {
+        let x = Array2::from_shape_fn((256, 2), |(i, j)| {
+            if j == 0 { i as f64 } else { (i % 2) as f64 }
+        });
+        let y = x.column(1).to_owned();
+        let mut model = AdversarialLivingBooster::new(x.view(), y.view());
+        model.primary.n_estimators = 3;
+        model.primary.max_depth = 2;
+        model.primary.min_samples_split = 4;
+        model.primary.subsample = 1.0;
+        model.primary.colsample_bytree = 1.0;
+        model.primary.fit(x.view(), y.view(), None, false).unwrap();
+        model
     }
-    let n_rows = rows.len();
-    let n_cols = rows[0].len();
-    let mut arr = Array2::zeros((n_rows, n_cols));
-    for (i, row) in rows.iter().enumerate() {
-        for (j, &val) in row.iter().enumerate() {
-            arr[[i, j]] = val;
+
+    #[test]
+    fn incremental_fit_excludes_fresh_paired_gate() {
+        let mut model = fitted();
+        let x = Array2::from_shape_fn((5_000, 2), |(i, j)| {
+            if j == 0 { (256 + i) as f64 } else { (i % 2) as f64 }
+        });
+        let y = x.column(1).to_owned();
+        model.metamorphosis_cooldown = usize::MAX;
+        model.observe_batch(x.slice(s![..3000, ..]), y.slice(s![..3000]), false).unwrap();
+        // Force the real Alert -> Metamorphosis transition independently of model quality.
+        model.state = SystemState::Alert { checks_in_alert: 1 };
+        model.baseline_pr_auc = 0.9;
+        model.recent_pr_aucs = VecDeque::from(vec![0.1; 3]);
+        model.update_state(false);
+        assert_eq!(model.state, SystemState::Metamorphosis);
+        assert_eq!(model.triggered_at, 3000);
+        model.observe_batch(x.slice(s![3000..4999, ..]), y.slice(s![3000..4999]), false).unwrap();
+        assert_eq!(model.trace.added, 0);
+        assert_eq!(model.get_metamorphosis_count(), 0);
+        model.observe_batch(x.slice(s![4999.., ..]), y.slice(s![4999..]), false).unwrap();
+        assert_eq!(model.state, SystemState::Normal);
+        assert!(model.trace.added > 0);
+        assert_eq!(model.trace.fit, (256..3256).collect::<Vec<_>>());
+        assert_eq!(model.trace.before, (3256..5256).collect::<Vec<_>>());
+        assert_eq!(model.trace.after, model.trace.before);
+    }
+
+    #[test]
+    fn paired_gate_ignores_history_and_restores_checkpoint_on_error_or_rejection() {
+        let mut model = fitted();
+        let x = Array2::from_shape_fn((10, 2), |(i, j)| (i * (1 - j) + j * (i % 2)) as f64);
+        let original = model.predict_proba(x.view()).unwrap();
+        let n = model.primary.trees.len();
+        assert!(n > 0);
+        model.baseline_pr_auc = 0.6;
+        for result in [Ok(2.0 / 3.0), Err(String::from("score failed"))] {
+            let checkpoint = std::mem::take(&mut model.primary.trees);
+            let failed = result.is_err();
+            assert_eq!(model.finish_candidate(checkpoint, 0.8, result, false).is_err(), failed);
+            assert_eq!(model.primary.trees.len(), n);
+            assert_eq!(model.predict_proba(x.view()).unwrap(), original);
+            assert_eq!(model.baseline_pr_auc, 0.6);
+            assert_eq!(model.get_metamorphosis_count(), 0);
+        }
+        model.baseline_pr_auc = 0.9;
+        let checkpoint = model.primary.trees.clone();
+        model.finish_candidate(checkpoint, 0.5, Ok(2.0 / 3.0), false).unwrap();
+        assert_eq!(model.get_metamorphosis_count(), 1);
+        assert_eq!(model.baseline_pr_auc, 2.0 / 3.0);
+    }
+
+    #[test]
+    fn one_class_cannot_approve_or_mutate_a_candidate() {
+        let mut model = fitted();
+        let fit = Window { x: Array2::zeros((1000, 2)), y: vec![0.0; 1000] };
+        let n = model.primary.trees.len();
+        for label in [0.0, 1.0] {
+            let gate = Window { x: Array2::zeros((2000, 2)), y: vec![label; 2000] };
+            model.execute_metamorphosis(&fit, &gate, false).unwrap();
+            assert_eq!(model.trace.added, 0);
+            assert_eq!(model.primary.trees.len(), n);
+            assert_eq!(model.get_metamorphosis_count(), 0);
         }
     }
-    arr
 }

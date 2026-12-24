@@ -6,8 +6,9 @@ use crate::metabolism::FeatureMetabolism;
 use crate::optimized_data::TransposedData;
 use crate::regression::calculate_rmse;
 use crate::regression::PKBoostRegressor;
+use crate::rollback::{self, Window};
 use crate::tree::{OptimizedTreeShannon, TreeParams};
-use ndarray::{Array1, Array2, ArrayView1, ArrayView2};
+use ndarray::{Array1, ArrayView1, ArrayView2};
 use rayon::prelude::*;
 use std::collections::VecDeque;
 
@@ -49,6 +50,9 @@ pub struct AdaptiveRegressor {
     baseline_rmse: f64,
     consecutive_vulnerable_checks: usize,
     observations_count: usize,
+    triggered_at: usize,
+    #[cfg(test)]
+    trace: rollback::Trace,
     metamorphosis_count: usize,
     recent_x: VecDeque<Vec<f64>>, // Keep as Vec for streaming buffer
     recent_y: VecDeque<f64>,
@@ -95,6 +99,9 @@ impl AdaptiveRegressor {
             baseline_rmse: 0.0,
             consecutive_vulnerable_checks: 0,
             observations_count: 0,
+            triggered_at: 0,
+            #[cfg(test)]
+            trace: rollback::Trace::default(),
             metamorphosis_count: 0,
             recent_x: VecDeque::with_capacity(buffer_sz),
             recent_y: VecDeque::with_capacity(buffer_sz),
@@ -120,6 +127,19 @@ impl AdaptiveRegressor {
             println!("Initial training: adaptive regressor");
         }
         self.primary.fit(x, y, eval_set, verbose)?;
+        // A new fit invalidates any outstanding gate and stream history.
+        self.recent_x.clear();
+        self.recent_y.clear();
+        self.state = SystemState::Normal;
+        self.observations_count = 0;
+        self.triggered_at = 0;
+        self.iterations_since_metamorphosis = 0;
+        self.consecutive_vulnerable_checks = 0;
+        self.metamorphosis_count = 0;
+        self.metabolism = FeatureMetabolism::new(x.ncols());
+        self.recent_rmse.clear();
+        self.recent_vulnerabilities.clear();
+        self.vulnerability_ema = 0.0;
 
         // Validate model learned
         let train_preds = self.primary.predict(x)?;
@@ -193,6 +213,22 @@ impl AdaptiveRegressor {
         let n_samples = x.nrows();
         let y_slice = y.as_slice().ok_or("y must be contiguous")?;
 
+        if n_samples != y_slice.len() {
+            return Err("Observation and label counts differ".into());
+        }
+        if n_samples == 0 {
+            return Ok(());
+        }
+        if self.primary.histogram_builder.as_ref().map(|h| h.n_bins_per_feature.len())
+            != Some(x.ncols())
+        {
+            return Err("Expected the fitted model's feature count".into());
+        }
+        if !y_slice.iter().all(|label| label.is_finite()) {
+            return Err("Observation labels must be finite".into());
+        }
+        // Predict before mutating stream state.
+        let batch_predictions = self.primary.predict(x)?;
         self.observations_count += n_samples;
         self.iterations_since_metamorphosis += n_samples;
 
@@ -206,8 +242,7 @@ impl AdaptiveRegressor {
             self.recent_y.push_back(y_slice[i]);
         }
 
-        let preds = self.primary.predict(x)?;
-        let preds_slice = preds.as_slice().unwrap();
+        let preds_slice = batch_predictions.as_slice().unwrap();
         let batch_rmse = calculate_rmse(y_slice, preds_slice);
         self.recent_rmse.push_back(batch_rmse);
         if self.recent_rmse.len() > 5 {
@@ -238,15 +273,17 @@ impl AdaptiveRegressor {
             self.update_state(verbose);
         }
 
-        if let SystemState::Metamorphosis = self.state {
-            if verbose {
-                println!(
-                    "Metamorphosis triggered at observation {}",
-                    self.observations_count
-                );
+        if self.state == SystemState::Metamorphosis {
+            if let Some((fit, gate)) = rollback::split(
+                &self.recent_x,
+                &self.recent_y,
+                self.observations_count - self.triggered_at,
+            ) {
+                self.state = SystemState::Normal;
+                self.consecutive_vulnerable_checks = 0;
+                self.iterations_since_metamorphosis = 0;
+                self.execute_metamorphosis(&fit, &gate, verbose)?;
             }
-            self.execute_metamorphosis(verbose)?;
-            self.iterations_since_metamorphosis = 0;
         }
 
         if verbose && self.observations_count % 5000 < n_samples {
@@ -316,6 +353,7 @@ impl AdaptiveRegressor {
                         if verbose {
                             println!("Metamorphosis: persistent degradation");
                         }
+                        self.triggered_at = self.observations_count;
                         self.state = SystemState::Metamorphosis;
                     } else {
                         self.state = SystemState::Alert {
@@ -431,27 +469,22 @@ impl AdaptiveRegressor {
         entropy.max(0.0)
     }
 
-    fn diagnose_drift(&self) -> DriftDiagnostics {
-        let val_size = 2000.min(self.recent_x.len());
-        let val_x: Vec<Vec<f64>> = self.recent_x.iter().rev().take(val_size).cloned().collect();
-        let val_y: Vec<f64> = self.recent_y.iter().rev().take(val_size).cloned().collect();
-
-        let val_x_arr = vec_to_array2(&val_x);
-        let preds = self.primary.predict(val_x_arr.view()).unwrap_or_default();
-        let preds_slice = preds.as_slice().unwrap_or(&[]);
+    fn diagnose_drift(&self, fit: &Window, predictions: &[f64]) -> DriftDiagnostics {
+        let start = fit.y.len().saturating_sub(2000);
+        let preds_slice = &predictions[start..];
         let errors: Vec<f64> = preds_slice
             .iter()
-            .zip(val_y.iter())
+            .zip(&fit.y[start..])
             .map(|(p, y)| (p - y).abs())
             .collect();
 
         let error_entropy = self.calculate_error_entropy(&errors);
 
-        let n_features = val_x.get(0).map_or(0, |row| row.len());
+        let n_features = fit.x.ncols();
         let mut feature_entropy = Vec::new();
 
         for feat_idx in 0..n_features {
-            let feat_vals: Vec<f64> = val_x.iter().map(|row| row[feat_idx]).collect();
+            let feat_vals: Vec<f64> = fit.x.column(feat_idx).iter().skip(start).copied().collect();
             let feat_ent = self.calculate_error_entropy(&feat_vals);
             feature_entropy.push(feat_ent);
         }
@@ -476,44 +509,32 @@ impl AdaptiveRegressor {
         }
     }
 
-    fn execute_metamorphosis(&mut self, verbose: bool) -> Result<(), String> {
-        let checkpoint_trees = self.primary.trees.clone();
-
-        let val_size = match self.recent_x.len() {
-            0..=4000 => (self.recent_x.len() / 3)
-                .max(MIN_VALIDATION_SIZE)
-                .min(self.recent_x.len()),
-            4001..=15000 => 2000,
-            _ => ((self.recent_x.len() as f64 * 0.2) as usize).max(2000),
-        };
-
-        let val_x_vec: Vec<Vec<f64>> = self.recent_x.iter().rev().take(val_size).cloned().collect();
-        let val_y: Vec<f64> = self.recent_y.iter().rev().take(val_size).cloned().collect();
-        let val_x = vec_to_array2(&val_x_vec);
-
-        let pre_preds = self.primary.predict(val_x.view())?;
-        let checkpoint_rmse = calculate_rmse(&val_y, pre_preds.as_slice().unwrap());
-
-        let diagnostics = self.diagnose_drift();
-
-        let drifted_features: Vec<usize> = if self.recent_x.len() > 2000 {
-            let n_features = self.recent_x.get(0).map_or(0, |r| r.len());
-            (0..n_features)
+    fn execute_metamorphosis(
+        &mut self,
+        fit: &Window,
+        gate: &Window,
+        verbose: bool,
+    ) -> Result<(), String> {
+        let before = self.primary.predict(gate.x.view())?;
+        let checkpoint_rmse = calculate_rmse(&gate.y, before.as_slice().unwrap());
+        if !checkpoint_rmse.is_finite() {
+            return Err("Non-finite rollback RMSE".into());
+        }
+        #[cfg(test)]
+        {
+            self.trace.before = gate.ids();
+        }
+        let buffer_size = fit.y.len();
+        let predictions = self.primary.predict(fit.x.view())?;
+        let diagnostics = self.diagnose_drift(fit, predictions.as_slice().unwrap());
+        let drifted_features: Vec<usize> = if buffer_size > 2000 {
+            (0..fit.x.ncols())
                 .filter(|&feat_idx| {
-                    let recent: Vec<f64> = self
-                        .recent_x
-                        .iter()
-                        .rev()
-                        .take(1000)
-                        .filter_map(|r| r.get(feat_idx).copied())
-                        .collect();
-                    let older: Vec<f64> = self
-                        .recent_x
-                        .iter()
-                        .take(1000)
-                        .filter_map(|r| r.get(feat_idx).copied())
-                        .collect();
-
+                    let column = fit.x.column(feat_idx);
+                    let recent: Vec<f64> = column.iter().rev().take(1000)
+                        .copied().filter(|v| !v.is_nan()).collect();
+                    let older: Vec<f64> = column.iter().take(1000)
+                        .copied().filter(|v| !v.is_nan()).collect();
                     if recent.len() < 100 || older.len() < 100 {
                         return false;
                     }
@@ -538,29 +559,10 @@ impl AdaptiveRegressor {
                 .collect()
         };
 
-        if verbose {
-            println!("  - Checkpointing {} trees", checkpoint_trees.len());
-            println!(
-                "  - Drift Analysis: Error Entropy: {:.3}, Type: {:?}",
-                diagnostics.error_entropy, diagnostics.drift_type
-            );
-        }
-
-        let buffer_x_vec: Vec<Vec<f64>> = self.recent_x.iter().cloned().collect();
-        let buffer_y: Vec<f64> = self.recent_y.iter().cloned().collect();
-        let buffer_x = vec_to_array2(&buffer_x_vec);
-        let buffer_size = buffer_x.nrows();
-
-        let predictions = self.primary.predict(buffer_x.view()).unwrap_or_default();
-        let degradation = (checkpoint_rmse - self.baseline_rmse) / self.baseline_rmse;
-
-        let error_variance: f64 = buffer_y
-            .iter()
-            .zip(predictions.iter())
-            .map(|(y, p)| (y - p).powi(2))
-            .sum::<f64>()
-            / buffer_size as f64;
-
+        // Severity controls tree count. It must never depend on gate labels.
+        let fit_rmse = calculate_rmse(&fit.y, predictions.as_slice().unwrap());
+        let degradation = (fit_rmse - self.baseline_rmse) / self.baseline_rmse.max(EPSILON);
+        let error_variance = fit_rmse * fit_rmse;
         let pred_mean = predictions.iter().sum::<f64>() / buffer_size as f64;
         let pred_variance: f64 = predictions
             .iter()
@@ -639,6 +641,7 @@ impl AdaptiveRegressor {
             DriftType::Localized => 1.0,
         };
 
+        let checkpoint_trees = self.primary.trees.clone();
         // Prune trees
         let pruned = if !drifted_features.is_empty() {
             let drift_prune_threshold = prune_threshold * 0.7;
@@ -655,63 +658,51 @@ impl AdaptiveRegressor {
             println!("  - Pruned {} trees, adding {} new", pruned, n_new_trees);
         }
 
-        if self.recent_x.len() > 1000 {
-            self.add_incremental_trees(n_new_trees, lr_multiplier, verbose)?;
-        }
-
-        // Validate
-        if val_size >= 100 {
-            let post_preds = self.primary.predict(val_x.view())?;
-            let post_rmse = calculate_rmse(&val_y, post_preds.as_slice().unwrap());
-
-            if post_rmse > checkpoint_rmse * METAMORPHOSIS_ROLLBACK_TOLERANCE {
-                if verbose {
-                    println!("Rollback: {:.4} -> {:.4}", checkpoint_rmse, post_rmse);
+        let candidate = self
+            .add_incremental_trees(fit, n_new_trees, lr_multiplier, verbose)
+            .and_then(|added| {
+                if added == 0 {
+                    return Ok(None);
                 }
+                let after = self.primary.predict(gate.x.view())?;
+                #[cfg(test)]
+                {
+                    self.trace.after = gate.ids();
+                }
+                Ok(Some(calculate_rmse(&gate.y, after.as_slice().unwrap())))
+            });
+        match candidate {
+            Ok(Some(rmse)) if rmse.is_finite()
+                && rmse <= checkpoint_rmse * METAMORPHOSIS_ROLLBACK_TOLERANCE => {
+                if rmse < self.baseline_rmse * 1.1 {
+                    self.baseline_rmse = rmse;
+                }
+                self.metamorphosis_count += 1;
+                self.recent_vulnerabilities.clear();
+                if verbose {
+                    println!("Accepted: RMSE {checkpoint_rmse:.4} -> {rmse:.4}");
+                }
+            }
+            other => {
                 self.primary.trees = checkpoint_trees;
-                self.state = SystemState::Normal;
-                self.consecutive_vulnerable_checks = 0;
-                return Ok(());
-            }
-
-            if verbose {
-                println!("Accepted: {:.4} -> {:.4}", checkpoint_rmse, post_rmse);
-            }
-
-            if post_rmse < self.baseline_rmse * 1.1 {
-                self.baseline_rmse = post_rmse;
+                let _ = other?;
+                if verbose {
+                    println!("Rollback: no usable improvement on fresh observations");
+                }
             }
         }
-
-        self.metamorphosis_count += 1;
-        self.state = SystemState::Normal;
-        self.consecutive_vulnerable_checks = 0;
-        self.recent_vulnerabilities.clear();
-
-        if verbose {
-            println!("Metamorphosis complete");
-        }
-
         Ok(())
     }
 
     fn add_incremental_trees(
         &mut self,
+        fit: &Window,
         n_trees: usize,
         lr_multiplier: f64,
         verbose: bool,
     ) -> Result<usize, String> {
-        let buffer_x_vec: Vec<Vec<f64>> = self.recent_x.iter().cloned().collect();
-        let buffer_y: Vec<f64> = self.recent_y.iter().cloned().collect();
-
-        if buffer_x_vec.len() < 1000 {
-            return Err(format!(
-                "Insufficient buffer: {} samples",
-                buffer_x_vec.len()
-            ));
-        }
-
-        let buffer_x = vec_to_array2(&buffer_x_vec);
+        let buffer_x = &fit.x;
+        let buffer_y = &fit.y;
         let n_samples = buffer_x.nrows();
         let n_features = buffer_x.ncols();
 
@@ -754,8 +745,8 @@ impl AdaptiveRegressor {
         let mut trees_added = 0;
 
         for tree_idx in 0..n_trees {
-            let mut grad = self.primary.get_gradient(&buffer_y, &raw_preds);
-            let hess = self.primary.get_hessian(&buffer_y, &raw_preds);
+            let mut grad = self.primary.get_gradient(buffer_y, &raw_preds);
+            let hess = self.primary.get_hessian(buffer_y, &raw_preds);
 
             let grad_norm: f64 = grad.iter().map(|g| g * g).sum::<f64>().sqrt();
             if grad_norm > GRADIENT_CRITICAL_THRESHOLD {
@@ -771,9 +762,17 @@ impl AdaptiveRegressor {
             }
 
             let mut tree = OptimizedTreeShannon::new(self.primary.max_depth);
+            #[cfg(test)]
+            {
+                self.trace.fit = sample_indices
+                    .iter()
+                    .map(|&i| buffer_x[[i, 0]] as usize)
+                    .collect();
+                self.trace.added += 1;
+            }
             tree.fit_optimized(
                 &transposed,
-                &buffer_y,
+                buffer_y,
                 &grad,
                 &hess,
                 &sample_indices,
@@ -828,18 +827,50 @@ impl AdaptiveRegressor {
     }
 }
 
-/// Helper to convert Vec<Vec<f64>> to Array2 (for internal buffer operations)
-fn vec_to_array2(rows: &[Vec<f64>]) -> Array2<f64> {
-    if rows.is_empty() {
-        return Array2::zeros((0, 0));
+#[cfg(test)]
+mod rollback_tests {
+    use super::*;
+    use ndarray::{s, Array2};
+
+    fn fitted() -> AdaptiveRegressor {
+        let x = Array2::from_shape_fn((256, 2), |(i, j)| {
+            if j == 0 { i as f64 } else { (i % 2) as f64 }
+        });
+        let y = x.column(1).to_owned();
+        let mut model = AdaptiveRegressor::new(x.view(), y.view());
+        model.primary.n_estimators = 3;
+        model.primary.max_depth = 2;
+        model.primary.min_samples_split = 4;
+        model.primary.subsample = 1.0;
+        model.primary.colsample_bytree = 1.0;
+        model.primary.fit(x.view(), y.view(), None, false).unwrap();
+        model
     }
-    let n_rows = rows.len();
-    let n_cols = rows[0].len();
-    let mut arr = Array2::zeros((n_rows, n_cols));
-    for (i, row) in rows.iter().enumerate() {
-        for (j, &val) in row.iter().enumerate() {
-            arr[[i, j]] = val;
-        }
+
+    #[test]
+    fn incremental_fit_excludes_fresh_paired_gate() {
+        let mut model = fitted();
+        let x = Array2::from_shape_fn((5_000, 2), |(i, j)| {
+            if j == 0 { (256 + i) as f64 } else { (i % 2) as f64 }
+        });
+        let y = x.column(1).to_owned();
+        model.metamorphosis_cooldown = usize::MAX;
+        model.observe_batch(x.slice(s![..3000, ..]), y.slice(s![..3000]), false).unwrap();
+        // Force the real Alert -> Metamorphosis transition independently of model quality.
+        model.state = SystemState::Alert { checks_in_alert: 1 };
+        model.baseline_rmse = 0.1;
+        model.recent_rmse = VecDeque::from(vec![5.0; 3]);
+        model.update_state(false);
+        assert_eq!(model.state, SystemState::Metamorphosis);
+        assert_eq!(model.triggered_at, 3000);
+        model.observe_batch(x.slice(s![3000..4999, ..]), y.slice(s![3000..4999]), false).unwrap();
+        assert_eq!(model.trace.added, 0);
+        assert_eq!(model.get_metamorphosis_count(), 0);
+        model.observe_batch(x.slice(s![4999.., ..]), y.slice(s![4999..]), false).unwrap();
+        assert_eq!(model.state, SystemState::Normal);
+        assert!(model.trace.added > 0);
+        assert_eq!(model.trace.fit, (256..3256).collect::<Vec<_>>());
+        assert_eq!(model.trace.before, (3256..5256).collect::<Vec<_>>());
+        assert_eq!(model.trace.after, model.trace.before);
     }
-    arr
 }

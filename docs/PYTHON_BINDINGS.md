@@ -19,30 +19,28 @@ Current DRB benchmark numbers are planned for the beta package launch on **4 Jan
 import numpy as np
 from pkboost import PKBoostClassifier
 from sklearn.datasets import make_classification
-from sklearn.model_selection import train_test_split
 from sklearn.metrics import roc_auc_score, average_precision_score
 
 # Generate imbalanced dataset
 X, y = make_classification(
-    n_samples=10000,
+    n_samples=20000,
     n_features=20,
     weights=[0.98, 0.02],  # 2% minority class
     random_state=42
 )
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.2, random_state=42, stratify=y
-)
-
-# Convert to contiguous arrays (required)
-X_train = np.ascontiguousarray(X_train, dtype=np.float64)
-y_train = np.ascontiguousarray(y_train, dtype=np.float64)
-X_test = np.ascontiguousarray(X_test, dtype=np.float64)
-y_test = np.ascontiguousarray(y_test, dtype=np.float64)
+# Treat generator order as simulated arrival order. For real data, sort by
+# event time first and use only labels available at each decision time.
+X = np.ascontiguousarray(X, dtype=np.float64)
+y = np.ascontiguousarray(y, dtype=np.float64)
+X_train, y_train = X[:8000], y[:8000]
+X_val, y_val = X[8000:10000], y[8000:10000]
+X_stream, y_stream = X[10000:18000], y[10000:18000]
+X_test, y_test = X[18000:], y[18000:]
 
 # Auto-tuned model (recommended)
 model = PKBoostClassifier.auto()
-model.fit(X_train, y_train, x_val=X_test[:500], y_val=y_test[:500], verbose=True)
+model.fit(X_train, y_train, x_val=X_val, y_val=y_val, verbose=True)
 
 # Predict
 y_pred_proba = model.predict_proba(X_test)
@@ -65,42 +63,40 @@ print(f"Top features: {importance.argsort()[-5:][::-1]}")
 ```python
 from pkboost import PKBoostAdaptive
 
-# Initialize adaptive model
+# Reuse the four chronological partitions from Basic Usage.
 model = PKBoostAdaptive()
+model.fit_initial(X_train, y_train, x_val=X_val, y_val=y_val, verbose=True)
 
-# Initial training
-model.fit_initial(X_train, y_train, x_val=X_test[:500], y_val=y_test[:500], verbose=True)
+# Freeze predictions from the exact initial checkpoint for an offline,
+# adaptation-off comparison. No stream or test labels enter this prediction.
+frozen = model.predict_proba(X_stream).copy()
+online = np.empty_like(frozen)
+for start in range(0, len(X_stream), 500):
+    batch = slice(start, start + 500)
+    online[batch] = model.predict_proba(X_stream[batch])
+    # This simulation releases labels immediately after each prediction batch.
+    model.observe_batch(X_stream[batch], y_stream[batch])
 
-# Baseline evaluation
-y_pred = model.predict_proba(X_test)
-baseline_pr_auc = average_precision_score(y_test, y_pred)
+print("Frozen stream AP", average_precision_score(y_stream, frozen))
+print("Online stream AP", average_precision_score(y_stream, online))
+print("Accepted updates", model.get_metamorphosis_count())
 
-print(f"Baseline PR-AUC: {baseline_pr_auc:.4f}")
-print(f"State: {model.get_state()}")
-print(f"Vulnerability: {model.get_vulnerability_score():.4f}")
-
-# Simulate streaming data
-for batch_idx in range(10):
-    # Get new batch of data
-    X_batch, y_batch = get_streaming_batch()  # Your data source
-    
-    X_batch = np.ascontiguousarray(X_batch, dtype=np.float64)
-    y_batch = np.ascontiguousarray(y_batch, dtype=np.float64)
-    
-    # Observe batch (triggers drift detection & adaptation)
-    model.observe_batch(X_batch, y_batch, verbose=True)
-    
-    # Check adaptation status
-    print(f"State: {model.get_state()}")
-    print(f"Vulnerability: {model.get_vulnerability_score():.4f}")
-    print(f"Metamorphoses: {model.get_metamorphosis_count()}")
-    
-    # Evaluate current performance
-    y_pred = model.predict_proba(X_test)
-    current_pr_auc = average_precision_score(y_test, y_pred)
-    degradation = (baseline_pr_auc - current_pr_auc) / baseline_pr_auc * 100
-    print(f"Performance degradation: {degradation:.1f}%")
+# Score the untouched final block once. Never pass it to observe_batch.
+final_predictions = model.predict_proba(X_test)
+print("Final test AP", average_precision_score(y_test, final_predictions))
 ```
+
+The example simulates an ordered stream and does not guarantee a drift trigger.
+After a trigger the incumbent keeps serving predictions until at least 2,000
+new labelled observations have arrived and at least 1,000 older rows remain.
+The newest 2,000 rows are reserved for paired scoring. Only the older prefix
+can train the candidate. A single-class scoring window skips the update.
+
+For delayed feedback, save each prediction with its event ID and release each
+label to `observe_batch` only once it becomes available. The buffer follows
+labelled arrival order. It cannot infer event times, identify replayed rows or
+detect future labels supplied by the caller. Keep final test labels out of all
+training, calibration and update decisions.
 
 ## API Reference
 

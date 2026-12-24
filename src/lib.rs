@@ -262,6 +262,8 @@ pub mod profiler;
 pub mod python_bindings;
 #[path = "models/regression.rs"]
 pub mod regression;
+#[path = "models/rollback.rs"]
+mod rollback;
 #[path = "models/tree.rs"]
 pub mod tree;
 #[path = "models/tree_regression.rs"]
