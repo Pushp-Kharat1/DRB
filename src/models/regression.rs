@@ -8,7 +8,7 @@ use crate::{
     tree::{OptimizedTreeShannon, TreeParams},
 };
 use ndarray::{Array1, ArrayView1, ArrayView2};
-use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+use rand::{rngs::StdRng, seq::SliceRandom, RngExt, SeedableRng};
 use rayon::prelude::*;
 
 #[derive(Debug, Clone, Copy)]
@@ -274,7 +274,7 @@ impl PKBoostRegressor {
                 sample_indices.clear();
                 let p = self.subsample;
                 for i in 0..n_samples {
-                    if rng.gen::<f64>() < p {
+                    if rng.random::<f64>() < p {
                         sample_indices.push(i);
                     }
                 }
@@ -591,4 +591,37 @@ pub fn calculate_r2(y_true: &[f64], y_pred: &[f64]) -> f64 {
         .map(|(yt, yp)| (yt - yp).powi(2))
         .sum();
     1.0 - (ss_res / ss_tot)
+}
+
+#[cfg(test)]
+mod rng_migration_tests {
+    use super::*;
+    use ndarray::Array2;
+
+    #[test]
+    fn seeded_regression_subsampling_is_repeatable() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+        pool.install(|| {
+            let x = Array2::from_shape_fn((128, 4), |(i, j)| ((i * (j + 3) + j * 11) % 127) as f64 / 127.0);
+            let y = Array1::from_iter((0..128).map(|i| 2.0 * x[[i, 0]] + x[[i, 1]]));
+            let fit = || {
+                let mut model = PKBoostRegressor::new();
+                model.n_estimators = 12;
+                model.max_depth = 3;
+                model.min_samples_split = 4;
+                model.min_child_weight = 0.1;
+                model.subsample = 0.75;
+                model.colsample_bytree = 0.75;
+                model.random_seed = 1234;
+                model.fit(x.view(), y.view(), None, false).unwrap();
+                assert_eq!(model.trees.len(), 12);
+                model.predict(x.view()).unwrap()
+            };
+            let a = fit();
+            let b = fit();
+            assert!(a.iter().all(|p| p.is_finite()));
+            assert!(a.iter().any(|p| (p - a[0]).abs() > 1e-9));
+            assert_eq!(a, b);
+        });
+    }
 }

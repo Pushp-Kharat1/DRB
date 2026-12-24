@@ -2,7 +2,7 @@
 //! The report is also used by the opt-in cross-version validation workflow.
 use super::*;
 use numkong::Euclidean;
-use rand::Rng;
+use rand::RngExt;
 use serde_json::{json, Value};
 
 fn finite_json(d: f64) -> Value {
@@ -135,8 +135,8 @@ fn controlled_distance_and_assignment_parity() {
     // SIMD-width boundaries, tails, non-power-of-two lengths and scales.
     for len in [1usize, 3, 7, 8, 15, 16, 17, 31, 32, 33, 63, 64, 65, 129] {
         for scale in [1.0_f32, 1e-16, 1e15] {
-            let a: Vec<f32> = (0..len).map(|_| rng.gen_range(-2.0_f32..2.0) * scale).collect();
-            let b: Vec<f32> = (0..len).map(|_| rng.gen_range(-2.0_f32..2.0) * scale).collect();
+            let a: Vec<f32> = (0..len).map(|_| rng.random_range(-2.0_f32..2.0) * scale).collect();
+            let b: Vec<f32> = (0..len).map(|_| rng.random_range(-2.0_f32..2.0) * scale).collect();
             let zero = vec![0.0; len];
             distances.push(distance_case(&format!("random_{len}_{scale:e}"), &a, &b, false, &mut errors));
             distances.push(distance_case(&format!("zero_{len}_{scale:e}"), &zero, &a, false, &mut errors));
@@ -206,9 +206,9 @@ fn split(seed: u64, rows_per_cluster: usize, flipped: bool) -> (Array2<f64>, Arr
         let center = if cluster == 0 { -20.0 } else { 20.0 };
         for i in 0..rows_per_cluster {
             let label = i % 2 != 0;
-            values.push(center + rng.gen_range(-0.4_f64..0.4));
-            values.push(if label { 3.0 } else { -3.0 } + rng.gen_range(-0.2_f64..0.2));
-            values.push(rng.gen_range(-0.5_f64..0.5));
+            values.push(center + rng.random_range(-0.4_f64..0.4));
+            values.push(if label { 3.0 } else { -3.0 } + rng.random_range(-0.2_f64..0.2));
+            values.push(rng.random_range(-0.5_f64..0.5));
             labels.push(if label ^ flipped { 1.0 } else { 0.0 });
         }
     }
@@ -310,4 +310,27 @@ fn partition_training_prediction_and_adaptation() {
         "public_specialists_training_seeded": false,
         "split_seeds": [1001, 1002, 1003, 1004, 1005, 1006],
     }));
+}
+
+#[test]
+fn partition_rng_seed_is_repeatable_and_entropy_path_runs() {
+    let (x, y) = split(1001, 64, false);
+    for method in [PartitionMethod::KMeans, PartitionMethod::Random] {
+        let make = || PartitionedClassifier::new(PartitionConfig {
+            partition_method: method,
+            ..config()
+        });
+        let mut a = make();
+        let mut b = make();
+        a.set_random_seed(42);
+        b.set_random_seed(42);
+        a.partition_data(x.view(), y.view(), false);
+        b.partition_data(x.view(), y.view(), false);
+        assert_eq!(a.centroids, b.centroids);
+        assert_eq!(a.assign_to_partitions_view(x.view()), b.assign_to_partitions_view(x.view()));
+        let mut unseeded = make();
+        unseeded.partition_data(x.view(), y.view(), false);
+        assert_eq!(unseeded.centroids.len(), 2);
+        assert!(unseeded.centroids.iter().flatten().all(|v| v.is_finite()));
+    }
 }

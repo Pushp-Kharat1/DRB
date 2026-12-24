@@ -101,7 +101,7 @@ impl Trainer {
         let mut bins_buf: Vec<usize> = Vec::with_capacity(n_features);
 
         for iteration in 0..model.n_estimators {
-            let mut rng = rand::thread_rng();
+            let mut rng = rand::rng();
 
             let sample_size = (model.subsample * n_samples as f64) as usize;
             sample_indices.clear();

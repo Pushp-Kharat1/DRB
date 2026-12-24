@@ -91,7 +91,7 @@ impl PartitionedClassifier {
         let mut rng: StdRng = self
             .random_seed
             .map(StdRng::seed_from_u64)
-            .unwrap_or_else(StdRng::from_entropy);
+            .unwrap_or_else(rand::make_rng::<StdRng>);
         let mut indices: Vec<usize> = (0..n_samples).collect();
         indices.shuffle(&mut rng);
 
@@ -171,13 +171,13 @@ impl PartitionedClassifier {
             PartitionMethod::KMeans => self.kmeans_partition(x, 10),
             PartitionMethod::Random => {
                 let n_features = x.ncols();
-                use rand::Rng;
+                use rand::RngExt;
                 let mut rng: StdRng = self
                     .random_seed
                     .map(StdRng::seed_from_u64)
-                    .unwrap_or_else(StdRng::from_entropy);
+                    .unwrap_or_else(rand::make_rng::<StdRng>);
                 self.centroids = (0..self.config.n_partitions)
-                    .map(|_| (0..n_features).map(|_| rng.gen_range(-1.0..1.0)).collect())
+                    .map(|_| (0..n_features).map(|_| rng.random_range(-1.0..1.0)).collect())
                     .collect();
             }
         }
