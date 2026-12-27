@@ -70,9 +70,6 @@ codex-node-order-instrumentation = []
 codex-skip-index-validation = []
 codex-legacy-bin-convention = []
 
-[dependencies.csv]
-version = "1.3"
-
 #[dependencies.fork_union]
 #version = "2.3"
 
@@ -83,8 +80,6 @@ features = [
     "num-traits",
 ]
 
-[dependencies.log]
-version = "0.4"
 
 #[dependencies.mimalloc]
 #version = "0.1"
@@ -98,9 +93,6 @@ version = "1.16"
 
 [dependencies.numpy]
 version = "0.27"
-
-[dependencies.orx-parallel]
-version = "1"
 
 [dependencies.pyo3]
 version = "0.27"
