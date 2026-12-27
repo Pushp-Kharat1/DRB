@@ -147,6 +147,7 @@ try:
         model_bytes=txt.encode();report['model_sha256']=sha(model_bytes);report['model_bytes']=len(model_bytes)
         original=np.asarray(m.predict_proba(q));replay=np.asarray(restored.predict_proba(q))
         report['roundtrip_exact']=digest(original)==digest(replay)
+        if not report['roundtrip_exact']:raise ValueError('binary prediction round-trip mismatch')
     elif not is_drb:
         if a.engine=='lightgbm':report['tree_count']=model.booster_.num_trees()
         else:report['tree_count']=len(model.get_booster().get_dump())
