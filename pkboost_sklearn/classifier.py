@@ -3,14 +3,16 @@
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.utils.validation import check_X_y, check_array, check_is_fitted
+from sklearn.utils.multiclass import unique_labels
+from .sklearn_interface import _encode_labels, _validation_data, _prediction_data
 
 try:
     from pkboost import PKBoostClassifier as _PKBoostClassifier
 except ImportError:
-    raise ImportError("PKBoost not installed. Run: pip install pkboost")
+    raise ImportError("Native PKBoost extension is unavailable; verify the installed DRB artifact.")
 
 
-class PKBoostClassifier(BaseEstimator, ClassifierMixin):
+class PKBoostClassifier(ClassifierMixin, BaseEstimator):
     """Scikit-learn compatible PKBoost binary classifier.
     
     Parameters
@@ -84,17 +86,19 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
         """
         X, y = check_X_y(X, y, dtype=np.float64, order='C')
         
-        self.classes_ = np.unique(y)
-        if len(self.classes_) != 2:
+        classes = unique_labels(y)
+        if len(classes) != 2:
             raise ValueError("PKBoostClassifier only supports binary classification")
         
-        self.n_features_in_ = X.shape[1]
+        n_features = X.shape[1]
+        x_val, y_val = _validation_data(eval_set, n_features, classes)
+        y = _encode_labels(y, classes)
         
         # Create model
         if self.auto_tune:
-            self._model = _PKBoostClassifier.auto()
+            model = _PKBoostClassifier.auto()
         else:
-            self._model = _PKBoostClassifier(
+            model = _PKBoostClassifier(
                 n_estimators=self.n_estimators,
                 learning_rate=self.learning_rate,
                 max_depth=self.max_depth,
@@ -107,20 +111,13 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
                 scale_pos_weight=self.scale_pos_weight
             )
         
-        # Prepare eval_set
-        x_val, y_val = None, None
-        if eval_set is not None:
-            x_val, y_val = eval_set
-            x_val = check_array(x_val, dtype=np.float64, order='C')
-            y_val = np.ascontiguousarray(y_val, dtype=np.float64)
-        
-        # Fit
         X = np.ascontiguousarray(X, dtype=np.float64)
-        y = np.ascontiguousarray(y, dtype=np.float64)
-        self._model.fit(X, y, x_val=x_val, y_val=y_val, verbose=self.verbose)
-        
+        model.fit(X, y, x_val=x_val, y_val=y_val, verbose=self.verbose)
+        self._model = model
+        self.classes_ = classes
+        self.n_features_in_ = n_features
         return self
-    
+
     def predict(self, X):
         """Predict class labels.
         
@@ -134,10 +131,8 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
         y_pred : ndarray of shape (n_samples,)
             Predicted class labels.
         """
-        check_is_fitted(self, ['_model', 'classes_'])
-        X = check_array(X, dtype=np.float64, order='C')
-        X = np.ascontiguousarray(X, dtype=np.float64)
-        return self._model.predict(X, threshold=0.5)
+        X = _prediction_data(self, X)
+        return self.classes_[np.asarray(self._model.predict(X, threshold=0.5), dtype=np.intp)]
     
     def predict_proba(self, X):
         """Predict class probabilities.
@@ -152,15 +147,13 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
         proba : ndarray of shape (n_samples, 2)
             Class probabilities.
         """
-        check_is_fitted(self, ['_model', 'classes_'])
-        X = check_array(X, dtype=np.float64, order='C')
-        X = np.ascontiguousarray(X, dtype=np.float64)
+        X = _prediction_data(self, X)
         
         proba_pos = self._model.predict_proba(X)
         proba = np.column_stack([1 - proba_pos, proba_pos])
         return proba
     
-    def score(self, X, y):
+    def score(self, X, y, sample_weight=None):
         """Return the mean accuracy.
         
         Parameters
@@ -176,7 +169,7 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
             Mean accuracy.
         """
         from sklearn.metrics import accuracy_score
-        return accuracy_score(y, self.predict(X))
+        return accuracy_score(y, self.predict(X), sample_weight=sample_weight)
     
     def get_feature_importance(self):
         """Get feature importance scores.

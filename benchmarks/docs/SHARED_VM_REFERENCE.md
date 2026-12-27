@@ -1,0 +1,7 @@
+# Prior engineering reference: shared-VM measurements
+
+These observations were from the Phase 8.3 reference, not a new timing measurement of the integration branch. The controlled Phase 9 programme completed 465 comparative diagnostic fits across synthetic and small historical example workloads. It measured training, prediction and quality using actual installed artifacts, reported adverse cases as well as favorable ones, and did not qualify physical scaling or general predictive superiority. No alternative optimization is enabled in the branch.
+
+The shared runtime exposed nine logical processors (AMD EPYC 7763); dedicated ownership of physical cores, hardware counters, and AVX-512 were not available. An identical-artifact A/A measurement violated 25 of 46 frozen latency nonregression cells. This prevents reliable certification of the proposed performance thresholds. It does not prove a specific hardware/scheduler cause or that every candidate regression was noise.
+
+Re-runs must use the exact integrated and reference artifacts, independent hardware, fixed or recorded affinity, paired counterbalanced trials, and the predeclared equivalence and nonregression conditions. The local smoke checks establish execution and numerical compatibility only. No benchmark speedup is asserted for this branch. Raw prediction records, historical audit inputs, detailed experimental records, and candidate patches remain in controlled storage for authorized independent scrutiny.

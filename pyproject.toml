@@ -8,14 +8,11 @@ version = "2.2.0"
 description = "DRB (Drift-Resilient Booster), formerly PKBoost: gradient boosting with experimental drift adaptation"
 authors = [{name = "Pushp Kharat", email = "kharatpushp16@outlook.com"}]
 readme = "README.md"
+# Installation eligibility; only CPython 3.12 is currently qualified on Linux x86_64.
 requires-python = ">=3.8"
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
 ]
 dependencies = [

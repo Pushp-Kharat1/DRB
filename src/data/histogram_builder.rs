@@ -113,7 +113,7 @@ impl OptimizedHistogramBuilder {
                 let median = Self::calculate_median(&mut valid_values);
 
                 valid_values.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                valid_values.dedup_by(|a, b| (*a - *b).abs() < f64::EPSILON);
+                valid_values.dedup_by(|a, b| *a == *b);
 
                 let edges = if valid_values.len() <= self.max_bins {
                     valid_values
@@ -196,19 +196,25 @@ impl OptimizedHistogramBuilder {
         let mut bins = Vec::with_capacity(max_bins + 1);
 
         for i in 0..=max_bins {
-            let q = if i < max_bins / 4 {
-                (i as f64 / (max_bins as f64 / 4.0)) * 0.10
-            } else if i > 3 * max_bins / 4 {
-                0.90 + ((i - 3 * max_bins / 4) as f64 / (max_bins as f64 / 4.0)) * 0.10
+            let q = if max_bins % 4 == 0 {
+                // Preserve the historical edge positions for existing divisible-by-four budgets.
+                if i < max_bins / 4 {
+                    (i as f64 / (max_bins as f64 / 4.0)) * 0.10
+                } else if i > 3 * max_bins / 4 {
+                    0.90 + ((i - 3 * max_bins / 4) as f64 / (max_bins as f64 / 4.0)) * 0.10
+                } else {
+                    0.10 + ((i - max_bins / 4) as f64 / (max_bins as f64 / 2.0)) * 0.80
+                }
             } else {
-                0.10 + ((i - max_bins / 4) as f64 / (max_bins as f64 / 2.0)) * 0.80
+                let t = i as f64 / max_bins as f64;
+                if t < 0.25 { 0.4*t } else if t <= 0.75 { 0.10+1.6*(t-0.25) } else { 0.90+0.4*(t-0.75) }
             };
 
             let idx = (len_minus_1 as f64 * q).round() as usize;
             bins.push(sorted_values[idx.min(len_minus_1)]);
         }
 
-        bins.dedup_by(|a, b| (*a - *b).abs() < f64::EPSILON);
+        bins.dedup_by(|a, b| *a == *b);
         bins
     }
 
@@ -526,5 +532,56 @@ fn radix_sort_u64(arr: &mut [(u64, usize)]) {
 
         // copy tmp back into arr for the next pass
         arr.copy_from_slice(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod phase3_monotone_bins {
+    use super::*;
+    #[test]
+    fn monotone_all_supported_bin_counts() {
+        let x: Vec<f64> = (0..100_003).map(|i| i as f64).collect();
+        let mut broken=Vec::new();
+        for k in 1..=255 {
+            let e=OptimizedHistogramBuilder::create_adaptive_bins_static(&x,k);
+            if !e.windows(2).all(|w|w[0]<=w[1]) { broken.push(k); }
+            assert!(e.len()<=256);
+            if k%4==0 {
+                let mut legacy=Vec::new();
+                for i in 0..=k {
+                    let q=if i<k/4 {(i as f64/(k as f64/4.0))*0.10}
+                    else if i>3*k/4 {0.90+((i-3*k/4) as f64/(k as f64/4.0))*0.10}
+                    else {0.10+((i-k/4) as f64/(k as f64/2.0))*0.80};
+                    legacy.push(x[((x.len()-1) as f64*q).round() as usize]);
+                }
+                assert_eq!(e,legacy,"legacy divisible-by-four count {k}");
+            }
+        }
+        assert!(broken.is_empty(), "nonmonotone bin counts {:?}",broken);
+        for k in 1..=255 {
+            let e=OptimizedHistogramBuilder::create_adaptive_bins_static(&x,k);
+            assert_eq!(e.first(),x.first());assert_eq!(e.last(),x.last());
+        }
+    }
+}
+
+#[cfg(test)]
+mod phase3_exact_dedup {
+    use super::*;
+    #[test]
+    fn preserve_small_finite_scale_rank() {
+        let x=Array2::from_shape_fn((1000,1),|(i,_)|i as f64);
+        let y=x.mapv(|v|v*1e-150);
+        let mut a=OptimizedHistogramBuilder::new(32);
+        let mut b=OptimizedHistogramBuilder::new(32);
+        a.fit(x.view()); b.fit(y.view());
+        assert_eq!(a.transform(x.view()),b.transform(y.view()));
+    }
+    #[test]
+    fn preserve_distinct_small_values_with_ties_and_missing() {
+        let x=Array2::from_shape_vec((7,1),vec![0.0,-0.0,0.0,f64::NAN,1e-150,2e-150,2e-150]).unwrap();
+        let mut b=OptimizedHistogramBuilder::new(32);b.fit(x.view());
+        assert_eq!(b.bin_edges[0],vec![0.0,1e-150,2e-150]);
+        let z=b.transform(x.view());assert_eq!(z[[0,0]],z[[1,0]]);assert_eq!(z[[5,0]],z[[6,0]]);
     }
 }

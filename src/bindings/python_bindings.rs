@@ -51,6 +51,7 @@ fn to_readonly_array1<'py>(
 pub struct PKBoostClassifier {
     model: Option<OptimizedPKBoostShannon>,
     fitted: bool,
+    pending_random_seed: Option<u64>,
 }
 
 #[pymethods]
@@ -98,12 +99,15 @@ impl PKBoostClassifier {
         Self {
             model: Some(model),
             fitted: false,
+            pending_random_seed: None,
         }
     }
 
     fn set_random_seed(&mut self, seed: u64) {
         if let Some(model) = self.model.as_mut() {
             model.random_seed = Some(seed);
+        } else {
+            self.pending_random_seed = Some(seed);
         }
     }
 
@@ -112,6 +116,7 @@ impl PKBoostClassifier {
         Self {
             model: None,
             fitted: false,
+            pending_random_seed: None,
         }
     }
 
@@ -129,6 +134,9 @@ impl PKBoostClassifier {
         // Get readonly views - zero-copy if already contiguous f64
         let x_arr = to_readonly_array2(py, x)?;
         let y_arr = to_readonly_array1(py, y)?;
+        if x_val.is_some() != y_val.is_some() {
+            return Err(PyValueError::new_err("x_val and y_val must be provided together"));
+        }
         let x_val_arr = x_val.map(|xv| to_readonly_array2(py, xv)).transpose()?;
         let y_val_arr = y_val.map(|yv| to_readonly_array1(py, yv)).transpose()?;
         let verbose = verbose.unwrap_or(false);
@@ -143,9 +151,26 @@ impl PKBoostClassifier {
             _ => None,
         };
 
-        // Initialize model if using auto mode
+        // Reject complete-empty explicit validation before auto initialization.
+        if let Some((xv, yv)) = eval_set {
+            if xv.nrows() == 0 && yv.is_empty() {
+                return Err(PyValueError::new_err("Explicit validation data must be nonempty"));
+            }
+        }
+
+        // Construct and fit an auto candidate before publishing it.
         if self.model.is_none() {
-            self.model = Some(OptimizedPKBoostShannon::auto(x_view, y_view));
+            let mut candidate = OptimizedPKBoostShannon::auto(x_view, y_view);
+            if let Some(seed) = self.pending_random_seed {
+                candidate.random_seed = Some(seed);
+            }
+            candidate
+                .fit(x_view, y_view, eval_set, verbose)
+                .map_err(|e| PyValueError::new_err(format!("Training failed: {}", e)))?;
+            self.model = Some(candidate);
+            self.pending_random_seed = None;
+            self.fitted = true;
+            return Ok(());
         }
 
         // Fit model - Rayon provides internal parallelism
@@ -275,6 +300,7 @@ impl PKBoostClassifier {
         Ok(Self {
             model: Some(model),
             fitted: true,
+            pending_random_seed: None,
         })
     }
 
@@ -299,6 +325,7 @@ impl PKBoostClassifier {
         Ok(Self {
             model: Some(model),
             fitted: true,
+            pending_random_seed: None,
         })
     }
 
@@ -328,6 +355,7 @@ impl PKBoostClassifier {
         Ok(Self {
             model: Some(model),
             fitted: true,
+            pending_random_seed: None,
         })
     }
 }
@@ -360,6 +388,9 @@ impl PKBoostAdaptive {
     ) -> PyResult<()> {
         let x_arr = to_readonly_array2(py, x)?;
         let y_arr = to_readonly_array1(py, y)?;
+        if x_val.is_some() != y_val.is_some() {
+            return Err(PyValueError::new_err("x_val and y_val must be provided together"));
+        }
         let x_val_arr = x_val.map(|xv| to_readonly_array2(py, xv)).transpose()?;
         let y_val_arr = y_val.map(|yv| to_readonly_array1(py, yv)).transpose()?;
         let verbose = verbose.unwrap_or(false);
@@ -546,6 +577,9 @@ impl PKBoostRegressorPy {
     ) -> PyResult<()> {
         let x_arr = to_readonly_array2(py, x)?;
         let y_arr = to_readonly_array1(py, y)?;
+        if x_val.is_some() != y_val.is_some() {
+            return Err(PyValueError::new_err("x_val and y_val must be provided together"));
+        }
         let x_val_arr = x_val.map(|xv| to_readonly_array2(py, xv)).transpose()?;
         let y_val_arr = y_val.map(|yv| to_readonly_array1(py, yv)).transpose()?;
         let verbose = verbose.unwrap_or(false);
@@ -628,6 +662,9 @@ impl PKBoostMultiClassPy {
     ) -> PyResult<()> {
         let x_arr = to_readonly_array2(py, x)?;
         let y_arr = to_readonly_array1(py, y)?;
+        if x_val.is_some() != y_val.is_some() {
+            return Err(PyValueError::new_err("x_val and y_val must be provided together"));
+        }
         let x_val_arr = x_val.map(|xv| to_readonly_array2(py, xv)).transpose()?;
         let y_val_arr = y_val.map(|yv| to_readonly_array1(py, yv)).transpose()?;
         let verbose = verbose.unwrap_or(false);

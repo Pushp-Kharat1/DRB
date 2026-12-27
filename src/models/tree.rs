@@ -141,6 +141,14 @@ impl OptimizedTreeShannon {
         }
     }
 
+    /// Scale terminal values so an adaptive tree can be stored under the
+    /// ensemble's single learning-rate coefficient without changing that coefficient.
+    pub(crate) fn scale_leaf_values(&mut self, factor: f64) {
+        for (kind, value) in self.node_types.iter().zip(self.leaf_values.iter_mut()) {
+            if *kind == 1 { *value *= factor; }
+        }
+    }
+
     #[inline(always)]
     fn set_leaf(&mut self, node_idx: usize, value: f64) {
         self.node_types[node_idx] = 1;

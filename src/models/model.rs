@@ -378,9 +378,12 @@ impl OptimizedPKBoostShannon {
                     y_val.len()
                 ));
             }
-            y_val
+            let labels = y_val
                 .as_slice()
                 .ok_or("validation labels must be contiguous")?;
+            if labels.is_empty() {
+                return Err("Explicit validation data must be nonempty".into());
+            }
         }
 
         // `fit` starts a fresh training run. Warm-start behavior, if needed,
@@ -480,6 +483,8 @@ impl OptimizedPKBoostShannon {
             None => rand::make_rng::<StdRng>(),
         };
 
+        let mut last_evaluated_prefix = 0;
+        let mut gradient_collapsed = false;
         // boosting iterations
         for iteration in 0..self.n_estimators {
             // stochastic gradient boosting - subsample rows
@@ -560,7 +565,8 @@ impl OptimizedPKBoostShannon {
             if (iteration + 1) % 100 == 0 {
                 let grad_norm: f64 = grad.iter().map(|g| g * g).sum::<f64>().sqrt();
                 if grad_norm < 0.001 {
-                    // Gradients have vanished - continuing would waste time
+                    // The current tree was constructed but not appended.
+                    gradient_collapsed = true;
                     break;
                 }
             }
@@ -577,6 +583,7 @@ impl OptimizedPKBoostShannon {
                 });
             add_time(&GLOBAL_PROFILER.pred_update_ns, t_pred);
 
+            let mut stop_after_tree = false;
             if let (Some(ref val_transposed_data), Some(ref mut val_preds_ref), Some((_, y_val))) =
                 (val_transposed.as_ref(), val_preds.as_mut(), eval_set)
             {
@@ -592,7 +599,8 @@ impl OptimizedPKBoostShannon {
                     });
 
                 // evaluate on validation set periodically (less frequent = faster)
-                if (iteration + 1) % 20 == 0 || iteration == 0 {
+                if (iteration + 1) % 20 == 0 || iteration == 0 || iteration + 1 == self.n_estimators {
+                    last_evaluated_prefix = iteration + 1;
                     let val_probs = self.loss_fn.sigmoid(val_preds_ref);
                     val_auc_calculator.prepare(&val_probs);
                     let val_roc = val_auc_calculator.roc_auc(y_val_slice);
@@ -607,7 +615,7 @@ impl OptimizedPKBoostShannon {
                     let smoothed_metric =
                         self.metric_history.iter().sum::<f64>() / self.metric_history.len() as f64;
 
-                    if verbose && ((iteration + 1) % 20 == 0 || iteration == 0) {
+                    if verbose {
                         let total_time = fit_start_time.elapsed().as_secs_f64();
                         let samples_per_sec =
                             (n_samples as f64 * (iteration + 1) as f64) / total_time;
@@ -648,7 +656,7 @@ impl OptimizedPKBoostShannon {
                                 self.early_stopping_rounds
                             );
                         }
-                        break;
+                        stop_after_tree = true;
                     }
                 }
             } else {
@@ -656,6 +664,38 @@ impl OptimizedPKBoostShannon {
             }
 
             self.trees.push(tree);
+            if stop_after_tree { break; }
+        }
+
+        // A collapse skips the append and validation update above. Score only
+        // the actual completed prefix, using its accumulated validation margins.
+        // Do not score the same prefix twice or alter the normal stopping policy.
+        let completed_prefix = self.trees.len();
+        if gradient_collapsed && completed_prefix > last_evaluated_prefix {
+            if let (Some(vp), Some((_, y_val))) = (val_preds.as_ref(), eval_set) {
+                let probabilities = self.loss_fn.sigmoid(vp);
+                val_auc_calculator.prepare(&probabilities);
+                let val_pr = val_auc_calculator.pr_auc(y_val.as_slice().unwrap());
+                if self.metric_history.len() >= 3 {
+                    self.metric_history.remove(0);
+                }
+                self.metric_history.push(val_pr);
+                let smoothed_metric = self.metric_history.iter().sum::<f64>()
+                    / self.metric_history.len() as f64;
+                if smoothed_metric > self.best_score + 1e-5 {
+                    self.best_score = smoothed_metric;
+                    self.best_iteration = completed_prefix - 1;
+                    self.patience_counter = 0;
+                } else {
+                    self.patience_counter += 1;
+                }
+                if verbose {
+                    println!(
+                        "Final completed validation prefix {} (gradient collapse): PR-AUC {:.6}, smoothed {:.6}",
+                        completed_prefix, val_pr, smoothed_metric
+                    );
+                }
+            }
         }
 
         self.fitted = true;
@@ -859,5 +899,293 @@ mod rng_migration_tests {
             assert!(a.iter().any(|p| (p - a[0]).abs() > 1e-9));
             assert_eq!(a, b);
         });
+    }
+}
+
+#[cfg(test)]
+mod phase3_float_roundtrip {
+    #[test]
+    fn finite_float_json_preserves_bits() {
+        // A deterministic finite lattice across normal and subnormal magnitudes.
+        let mut b=0x1234_5678_9abc_def0u64;
+        for _ in 0..10_000 {
+            b=b.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let x=f64::from_bits(b); if !x.is_finite() { continue; }
+            let y: f64=serde_json::from_str(&serde_json::to_string(&x).unwrap()).unwrap();
+            assert_eq!(x.to_bits(),y.to_bits(),"finite value {x:e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod phase3_binary_final_checkpoint {
+    use super::*;
+    use ndarray::{Array1,Array2};
+    use crate::metrics::calculate_pr_auc;
+    fn fixture(start:usize,n:usize)->(Array2<f64>,Array1<f64>) {
+        let x=Array2::from_shape_fn((n,4),|(ii,j)| {let i=ii+start; ((i*(j+3)*37+(j*j+1)*11+i*i*(j+1))%1009) as f64/1009.0});
+        let y=Array1::from_shape_fn(n,|i| if x[[i,0]]+0.7*x[[i,1]]+0.5*x[[i,2]]*x[[i,3]]>1.0 {1.0}else{0.0});
+        (x,y)
+    }
+    fn model(n:usize)->OptimizedPKBoostShannon {PKBoostBuilder::new().n_estimators(n).learning_rate(0.2).max_depth(2).min_samples_split(4).min_child_weight(0.1).reg_lambda(1.0).gamma(0.0).subsample(1.0).colsample_bytree(1.0).scale_pos_weight(1.0).random_seed(1).build()}
+    #[test]
+    fn improving_short_validation_checks_final_requested_tree() {
+        let (x,y)=fixture(0,512);let (v,z)=fixture(1000,256);
+        let mut one=model(1);one.fit(x.view(),y.view(),None,false).unwrap();let a=one.predict_proba(v.view()).unwrap();
+        let mut five=model(5);five.fit(x.view(),y.view(),None,false).unwrap();let b=five.predict_proba(v.view()).unwrap();
+        assert!(calculate_pr_auc(z.as_slice().unwrap(),b.as_slice().unwrap())>calculate_pr_auc(z.as_slice().unwrap(),a.as_slice().unwrap())+0.02,"fixture must improve at final budget");
+        let mut checked=model(5);checked.fit(x.view(),y.view(),Some((v.view(),z.view())),false).unwrap();
+        assert_eq!(checked.trees.len(),5);assert_eq!(checked.predict_proba(v.view()).unwrap(),b);
+    }
+}
+
+#[cfg(test)]
+mod phase82_n021_checkpoint {
+    use super::*;
+    use ndarray::{Array1, Array2};
+
+    fn model(n: usize, patience: usize) -> OptimizedPKBoostShannon {
+        PKBoostBuilder::new().n_estimators(n).learning_rate(0.25).max_depth(1)
+            .min_samples_split(4).min_child_weight(1e-5).reg_lambda(1e-5)
+            .gamma(0.).subsample(1.).colsample_bytree(1.).scale_pos_weight(1.)
+            .early_stopping_rounds(patience).random_seed(1831).build()
+    }
+    fn homogeneous() -> (Array2<f64>, Array1<f64>, Array2<f64>, Array1<f64>) {
+        let x=Array2::from_shape_fn((32,1),|(i,_)|i as f64);
+        let y=Array1::zeros(32);
+        let v=x.mapv(|t|t+0.25);
+        let z=Array1::from_shape_fn(32,|i|if i>=16 {1.}else{0.});
+        (x,y,v,z)
+    }
+
+    #[test]
+    fn actual_completed_prefix_scored_once_at_real_collapse() {
+        let (x,y,v,z)=homogeneous();
+        let mut complete=model(120,100);
+        complete.fit(x.view(),y.view(),None,false).unwrap();
+        assert_eq!(complete.trees.len(),99,"fixture must reach real gradient collapse");
+        let mut requested=model(99,100);
+        requested.fit(x.view(),y.view(),Some((v.view(),z.view())),false).unwrap();
+        // At uniform predictions all checkpoints have AP 1/2. Scheduled
+        // evaluations 1,20,40,60,80,99 yield five nonimprovements.
+        assert_eq!(requested.patience_counter,5);
+        let mut collapsed=model(120,100);
+        collapsed.fit(x.view(),y.view(),Some((v.view(),z.view())),true).unwrap();
+        assert_eq!(collapsed.patience_counter,5);
+        assert_eq!(collapsed.metric_history,vec![0.5;3]);
+        assert_eq!(collapsed.best_iteration,0);
+        assert_eq!(collapsed.trees.len(),1);
+        assert_eq!(collapsed.predict_proba(v.view()).unwrap(),requested.predict_proba(v.view()).unwrap());
+        let restored:OptimizedPKBoostShannon=serde_json::from_str(&serde_json::to_string(&collapsed).unwrap()).unwrap();
+        assert_eq!(restored.predict_proba(v.view()).unwrap(),collapsed.predict_proba(v.view()).unwrap());
+        // Actual early-stop on the cadence checkpoint 20: only two scores.
+        let mut early=model(120,1);
+        early.fit(x.view(),y.view(),Some((v.view(),z.view())),false).unwrap();
+        assert_eq!(early.patience_counter,1);
+        assert_eq!(early.metric_history,vec![0.5;2]);
+        assert_eq!(early.trees.len(),1);
+        println!("actual99: 6 checks; retained1; interval20: 2 checks; retained1");
+    }
+
+    // Independently compute grouped thresholds' AP without borrowing DRB's
+    // sorting implementation; use exact scores (not arbitrary tie ordering).
+    fn ap(labels:&Array1<f64>,p:&Array1<f64>)->f64 {
+        let positive=labels.iter().sum::<f64>();
+        if positive==0. {return 0.}
+        let mut thresholds=p.to_vec();
+        thresholds.sort_by(|a,b|b.total_cmp(a));
+        thresholds.dedup();
+        let mut prev=0.;
+        let mut result=0.;
+        for threshold in thresholds {
+            let mut tp=0.;
+            let mut n=0.;
+            for (&label,&score) in labels.iter().zip(p.iter()) {
+                if score>=threshold {n+=1.;tp+=label;}
+            }
+            let recall=tp/positive;
+            result+=(recall-prev)*tp/n;
+            prev=recall;
+        }
+        result
+    }
+    #[test]
+    fn mixed_short_and_cadence_checkpoint_prefix_oracle() {
+        let x=Array2::from_shape_fn((96,2),|(i,j)|((i*(j+3)*17+j*31)%97) as f64/97.);
+        let y=Array1::from_shape_fn(96,|i|if x[[i,0]]+x[[i,1]]>1. {1.}else{0.});
+        let v=Array2::from_shape_fn((45,2),|(i,j)|(((i+144)*(j+2)*37+j*11)%101) as f64/101.);
+        let z=Array1::from_shape_fn(45,|i|if v[[i,0]]+v[[i,1]]>1. {1.}else{0.});
+        for (budget,cadence) in [(1,vec![1]),(5,vec![1,5]),(20,vec![1,20]),(21,vec![1,20,21]),(40,vec![1,20,40])] {
+            let mut hist=Vec::<f64>::new();let mut best_score=f64::NEG_INFINITY;let mut best=0;let mut misses=0;let mut expected=None;
+            for n in cadence {
+                let mut prefix=model(n,100);prefix.fit(x.view(),y.view(),None,false).unwrap();
+                let p=prefix.predict_proba(v.view()).unwrap();
+                if hist.len()==3 {hist.remove(0);}
+                hist.push(ap(&z,&p));
+                let smoothed=hist.iter().sum::<f64>()/hist.len() as f64;
+                if smoothed>best_score+1e-5 {best_score=smoothed;best=n;misses=0;expected=Some(p);}
+                else {misses+=1;}
+            }
+            let mut selected=model(budget,100);
+            selected.fit(x.view(),y.view(),Some((v.view(),z.view())),false).unwrap();
+            assert_eq!(selected.trees.len(),best);
+            assert_eq!(selected.patience_counter,misses);
+            assert!((selected.best_score-best_score).abs()<1e-12);
+            assert_eq!(selected.predict_proba(v.view()).unwrap(),expected.unwrap());
+            println!("mixed planned budget {budget} selected {best}");
+        }
+    }
+
+    #[test]
+    fn n008_complete_empty_validation_preserves_incumbent() {
+        let (x,y,v,_)=homogeneous();
+        let mut incumbent=model(5,100);incumbent.fit(x.view(),y.view(),None,false).unwrap();
+        let before=serde_json::to_string(&incumbent).unwrap();
+        let predictions=incumbent.predict_proba(v.view()).unwrap();
+        let empty_x=Array2::<f64>::zeros((0,1));let empty_y=Array1::<f64>::zeros(0);
+        let err=incumbent.fit(x.view(),y.view(),Some((empty_x.view(),empty_y.view())),false).unwrap_err();
+        assert!(err.contains("nonempty"));
+        assert_eq!(serde_json::to_string(&incumbent).unwrap(),before);
+        assert_eq!(incumbent.predict_proba(v.view()).unwrap(),predictions);
+        incumbent.fit(x.view(),y.view(),None,false).unwrap();
+        assert_eq!(incumbent.predict_proba(v.view()).unwrap(),predictions);
+    }
+}
+#[cfg(test)]
+mod phase3_empty_validation {
+    use super::*;
+    use ndarray::{Array1,Array2};
+    #[test]
+    fn reject_empty_validation_before_fitting() {
+        let x=Array2::from_shape_fn((32,2),|(i,j)|(i+j) as f64);
+        let y=Array1::from_shape_fn(32,|i|(i%2) as f64);
+        let xv=Array2::zeros((0,2)); let yv=Array1::zeros(0);
+        let mut m=PKBoostBuilder::new().n_estimators(2).subsample(1.0).colsample_bytree(1.0).random_seed(38107).build();
+        m.fit(x.view(),y.view(),None,false).unwrap();
+        let before=m.predict_proba(x.view()).unwrap();let n=m.trees.len();
+        assert!(m.fit(x.view(),y.view(),Some((xv.view(),yv.view())),false).is_err());
+        assert_eq!(m.trees.len(),n);assert_eq!(m.predict_proba(x.view()).unwrap(),before);
+    }
+}
+
+#[cfg(test)]
+mod phase83_cumulative_static_interactions {
+    use super::*;
+    use ndarray::{Array1,Array2,s};
+    use serde_json::Value;
+
+    fn fixture(offset: usize, n: usize) -> (Array2<f64>,Array1<f64>) {
+        let x=Array2::from_shape_fn((n,4),|(i,j)|{
+            let t=i+offset;
+            match j {
+                0=>((t*37+11)%257) as f64/257.,
+                1=>((t*3+1)%7) as f64/7.,
+                2=>((t*19)%19 + t%23) as f64*2_f64.powi(-54),
+                _=>1.,
+            }
+        });
+        let y=Array1::from_shape_fn(n,|i|
+            if x[[i,0]]+0.8*x[[i,1]]>0.94 {1.}else{0.});
+        (x,y)
+    }
+    fn setup(bins: usize)->OptimizedPKBoostShannon {
+        PKBoostBuilder::new().n_estimators(23).max_depth(2).learning_rate(0.17)
+            .min_samples_split(4).min_child_weight(0.1).reg_lambda(0.8)
+            .gamma(0.).subsample(0.8).colsample_bytree(0.75).scale_pos_weight(1.3)
+            .histogram_bins(bins).random_seed(41913).early_stopping_rounds(75).build()
+    }
+    // Independently interpret only genuine serialized fitted data: first edge >=
+    // value, then walk serialized topology, then ordered ensemble sum + sigmoid.
+    fn score(m:&OptimizedPKBoostShannon,row:ndarray::ArrayView1<'_,f64>)->f64 {
+        let hb=m.histogram_builder.as_ref().unwrap();
+        let ids:Vec<i64>=row.iter().zip(&hb.bin_edges).map(|(v,es)|es.iter().position(|e|e>=v)
+            .unwrap_or(es.len()-1) as i64).collect();
+        let mut raw=m.base_score;
+        for tree in &m.trees {
+            let t=serde_json::to_value(tree).unwrap();
+            let mut idx=0;
+            loop {
+                let kind=t["node_types"][idx].as_u64().unwrap();
+                if kind==1 {
+                    raw+=m.learning_rate*t["leaf_values"][idx].as_f64().unwrap();
+                    break;
+                }
+                assert_eq!(kind,2);
+                let f=t["split_features"][idx].as_u64().unwrap() as usize;
+                let side=if ids[f]<=t["split_thresholds"][idx].as_i64().unwrap()
+                    {"left_children"} else {"right_children"};
+                idx=t[side][idx].as_u64().unwrap() as usize;
+            }
+        }
+        1./(1.+(-raw).exp())
+    }
+    fn verify_interfaces(m:&OptimizedPKBoostShannon,q:ndarray::ArrayView2<'_,f64>) {
+        let actual=m.predict_proba(q).unwrap();
+        let reference=Array1::from_iter(q.rows().into_iter().map(|r|score(m,r)));
+        assert_eq!(actual,reference,"independent ordered tree traversal");
+        assert_eq!(m.predict_proba_chunked(q).unwrap(),reference);
+        for batch in [1,64,127,499,500,601] {
+            assert_eq!(m.predict_proba_batch(q,batch).unwrap(),reference,"batch {batch}");
+        }
+        // Cross the internal 500-sample predict_batch branch and confirm
+        // slicing/cohort invariance for both sides.
+        assert_eq!(m.predict_proba(q.slice(s![..499,..])).unwrap(),reference.slice(s![..499]));
+        assert_eq!(m.predict_proba(q.slice(s![..500,..])).unwrap(),reference.slice(s![..500]));
+    }
+
+    #[test]
+    fn selected_ensemble_row_batch_chunk_serialization_pruning_refit_commute() {
+        let (x,y)=fixture(0,192);
+        let (v,z)=fixture(300,97);
+        for bins in [7,11] {
+            let mut m=setup(bins);m.fit(x.view(),y.view(),Some((v.view(),z.view())),false).unwrap();
+            assert!(!m.trees.is_empty());
+            let hb=m.histogram_builder.as_ref().unwrap();
+            // Boundary rows explicitly include exact edge, adjacent representable
+            // nearby values and out-of-range extremes in each finite feature.
+            let packed=Array2::from_shape_fn((503,8),|(i,j)|{
+                if j%2==1 {12345.}else {
+                    let es=&hb.bin_edges[j/2];
+                    let edge=es[i%es.len()];
+                    match i%5 {0=>edge,1=>edge-2_f64.powi(-52),2=>edge+2_f64.powi(-52),3=>-2.,_=>2.}
+                }
+            });
+            let q=packed.slice(s![..,..;2]);
+            assert!(!q.is_standard_layout());
+            verify_interfaces(&m,q);
+            let mut restored:OptimizedPKBoostShannon=serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+            assert_eq!(restored.predict_proba(q).unwrap(),m.predict_proba(q).unwrap());
+            // Independent prune policy: remove trees using a selected global
+            // feature in >=50% of split nodes, computing from fitted JSON.
+            let records:Vec<Value>=m.trees.iter().map(|t|serde_json::to_value(t).unwrap()).collect();
+            let dependence=|t:&Value,f:usize|{
+                let kinds=t["node_types"].as_array().unwrap();
+                let features=t["split_features"].as_array().unwrap();
+                let (mut relevant,mut total)=(0,0);
+                for (k,feat) in kinds.iter().zip(features) {
+                    if k.as_u64()==Some(2) {total+=1;if feat.as_u64()==Some(f as u64){relevant+=1;}}
+                }
+                if total==0 {0.}else{relevant as f64/total as f64}
+            };
+            let f=(0..4).max_by_key(|&f|records.iter().filter(|t|dependence(t,f)>=0.5).count()).unwrap();
+            let expected:Vec<_>=records.iter().filter(|t|dependence(t,f)<0.5).cloned().collect();
+            let removed=records.len()-expected.len();
+            assert!(removed>0,"fixture must exercise real pruning");
+            assert_eq!(restored.prune_trees(&[f],0.5),removed);
+            assert_eq!(restored.trees.iter().map(|t|serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),expected);
+            verify_interfaces(&restored,q);
+            // Roundtrip after pruning and then refit on changed feature
+            // distributions: no obsolete bin map, pruned trees or history.
+            restored=serde_json::from_str(&serde_json::to_string(&restored).unwrap()).unwrap();
+            verify_interfaces(&restored,q);
+            let (new_x,new_y)=fixture(900,117);
+            let new_x=new_x.mapv(|t|t*1.3+0.41);
+            let mut fresh=setup(bins);
+            fresh.fit(new_x.view(),new_y.view(),None,false).unwrap();
+            restored.fit(new_x.view(),new_y.view(),None,false).unwrap();
+            assert_eq!(serde_json::to_string(&restored).unwrap(),serde_json::to_string(&fresh).unwrap());
+            assert_eq!(restored.predict_proba(q).unwrap(),fresh.predict_proba(q).unwrap());
+            println!("phase83 bins={bins} removed {removed} of {} genuine trees; all inference paths and refit exact",records.len());
+        }
     }
 }

@@ -12,21 +12,47 @@ permissions:
 jobs:
   rust:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ['1.85.0', '1.101.0']
+    env:
+      RAYON_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Compile all configured Rust targets
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
+      - name: Compile all configured Rust targets (locked)
+        env:
+          PYO3_PYTHON: python
         run: |
-          rustup update stable --no-self-update
-          cargo +stable check --locked --all-targets
-      - name: Run Rust library unit tests
+          rustup toolchain install "${{ matrix.rust }}" --profile minimal
+          rustc +${{ matrix.rust }} --version --verbose
+          cargo +${{ matrix.rust }} check --release --locked --all-targets
+      - name: Ordinary maintained native tests (explicit manifest)
+        env:
+          PYO3_PYTHON: python
         run: |
-          # The manifest enables PyO3's extension-module feature for wheels.
-          # Rust test executables instead need the embedded interpreter's linker flags.
-          python_libdir="$(python3.12 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')"
-          RUSTFLAGS="-L native=$python_libdir -l dylib=python3.12" cargo +stable test --locked --lib
+          bash ci/run_native_ci.sh "${{ matrix.rust }}"
+      - name: Formatting diagnostic (not a qualification pass)
+        if: matrix.rust == '1.101.0'
+        continue-on-error: true
+        run: |
+          rustup component add rustfmt --toolchain "${{ matrix.rust }}"
+          cargo +${{ matrix.rust }} fmt --all -- --check
+      - name: Clippy diagnostic (not a qualification pass)
+        if: matrix.rust == '1.101.0'
+        continue-on-error: true
+        run: |
+          rustup component add clippy --toolchain "${{ matrix.rust }}"
+          cargo +${{ matrix.rust }} clippy --locked --all-targets -- -D warnings
 
   linux-wheel:
     runs-on: ubuntu-24.04
@@ -35,17 +61,27 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
       - name: Build CPython 3.12 manylinux x86-64 wheel
         uses: PyO3/maturin-action@86b9d133d34bc1b40018696f782949dac11bd380 # v1.49.4
         with:
           target: x86_64
           manylinux: '2_28'
           maturin-version: v1.16.0
+          rust-toolchain: '1.101.0'
           args: --locked --release --out dist -i python3.12
       - name: Test installed wheel in a clean environment
         run: |
           python3.12 -m venv "$RUNNER_TEMP/drb-smoke"
-          "$RUNNER_TEMP/drb-smoke/bin/python" -m pip install dist/*.whl scikit-learn
+          "$RUNNER_TEMP/drb-smoke/bin/python" -m pip install --only-binary=:all: dist/*.whl \
+            numpy==2.3.5 scipy==1.17.0 scikit-learn==1.8.0 joblib==1.5.3 threadpoolctl==3.6.0 \
+            pytest==9.2.0 pluggy==1.7.0 iniconfig==2.3.1 packaging==26.4 pygments==2.21.1
+          "$RUNNER_TEMP/drb-smoke/bin/python" -m pip check
+          RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+            "$RUNNER_TEMP/drb-smoke/bin/python" ci/run_installed_ordinary.py
+          "$RUNNER_TEMP/drb-smoke/bin/python" ci/run_engineering.py
           cd "$RUNNER_TEMP"
           drb-smoke/bin/python - <<'PY'
           import numpy as np
@@ -67,8 +103,9 @@ jobs:
           print("DRB wheel install, import, fit and prediction passed")
           PY
       - name: Upload tested wheel
-        # Fork PRs are tested but must not publish their binaries.
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        # Every pull request (including same-repository drafts) is test-only.
+        # Artifacts are retained only on direct pushes to the protected main branch.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: drb-manylinux-x86_64-cp312
@@ -77,8 +114,8 @@ jobs:
           retention-days: 14
 
   python-compatibility:
-    # Verify each declared CPython classifier, including the old interpreters
-    # whose dependency resolver must retain compatible NumPy/sklearn versions.
+    # Probe the broader package installation eligibility range. Results qualify
+    # only the exact tested artifact, interpreter, platform and dependency set.
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -94,7 +131,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Build native wheel with the declared Maturin floor
         run: |
-          rustup update stable --no-self-update
+          rustup toolchain install 1.101.0 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.101.0
           python -m venv "$RUNNER_TEMP/drb-builder"
           "$RUNNER_TEMP/drb-builder/bin/python" -m pip install "maturin==1.16.0"
           "$RUNNER_TEMP/drb-builder/bin/maturin" build --locked --release --compatibility linux --out dist-compat -i "$RUNNER_TEMP/drb-builder/bin/python"

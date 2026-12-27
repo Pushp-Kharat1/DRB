@@ -121,7 +121,7 @@
 //!     // Initial training
 //!     model.fit_initial(&x_train, &y_train, None, true)?;
 //!
-//!     // As new data arrives, observe it (model adapts automatically)
+//!     // As new data arrives, monitor it (incumbent retained; autonomous adaptation unqualified)
 //!     let x_new: Vec<Vec<f64>> = vec![/* new batch */];
 //!     let y_new: Vec<f64> = vec![/* new labels */];
 //!     model.observe_batch(&x_new, &y_new, true)?;
@@ -216,6 +216,8 @@
 
 #[path = "runtime/adaptive_parallel.rs"]
 pub mod adaptive_parallel;
+#[path = "runtime/prospective_gate.rs"]
+pub mod prospective_gate;
 #[path = "models/adversarial.rs"]
 pub mod adversarial;
 #[path = "training/auto_params.rs"]
@@ -292,3 +294,6 @@ pub use regression::{
     MSELoss as RegressionMSELoss, PKBoostRegressor, RegressionLossType,
 };
 pub use tree::{HistSplitResult, OptimizedTreeShannon, TreeParams};
+
+#[cfg(test)]
+mod phase81_fresh_math;

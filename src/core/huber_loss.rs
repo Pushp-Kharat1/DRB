@@ -16,7 +16,12 @@ impl HuberLoss {
 
     pub fn auto(y: &[f64]) -> Self {
         // Auto-set delta to 1.35 * MAD (median absolute deviation)
-        let mut abs_devs: Vec<f64> = y.iter().map(|&v| v.abs()).collect();
+        // Keep the existing upper-median convention, but center on the
+        // target median before measuring absolute deviations.
+        let mut sorted = y.to_vec();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let median = sorted[sorted.len() / 2];
+        let mut abs_devs: Vec<f64> = sorted.iter().map(|&v| (v - median).abs()).collect();
         abs_devs.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let mad = abs_devs[abs_devs.len() / 2];
         Self::new(1.35 * mad)

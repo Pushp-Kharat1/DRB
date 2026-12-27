@@ -11,7 +11,7 @@
 
 [package]
 edition = "2021"
-rust-version = "1.70"
+rust-version = "1.85.0"
 name = "pkboost"
 version = "2.2.0"
 authors = ["Pushp Kharat <kharatpushp16@outlook.com>"]
@@ -62,7 +62,7 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "benchmark"
-path = "benches/benchmark.rs"
+path = "benchmarks/native/benchmark.rs"
 
 [features]
 default = []
@@ -118,6 +118,7 @@ features = ["derive"]
 
 [dependencies.serde_json]
 version = "1.0"
+features = ["float_roundtrip"]
 
 [dependencies.numkong]
 version = "=7.8.7"

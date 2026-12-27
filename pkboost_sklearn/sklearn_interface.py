@@ -32,10 +32,43 @@ from typing import Optional, Union
 try:
     import pkboost
 except ImportError:
-    raise ImportError("PKBoost not installed. Run: pip install pkboost")
+    raise ImportError("Native PKBoost extension is unavailable; verify the installed DRB artifact.")
 
 
-class PKBoostClassifier(BaseEstimator, ClassifierMixin):
+def _encode_labels(y, classes):
+    """Encode actual training labels to native contiguous class indices."""
+    if not np.isin(y, classes).all():
+        raise ValueError("eval_set labels must all appear in the training labels")
+    return np.ascontiguousarray(np.searchsorted(classes, y), dtype=np.float64)
+
+
+def _validation_data(eval_set, n_features, classes=None):
+    if eval_set is None:
+        return None, None
+    x_val, y_val = eval_set
+    x_val, y_val = check_X_y(
+        x_val, y_val, accept_sparse=False, dtype=np.float64,
+        y_numeric=classes is None,
+    )
+    if x_val.shape[1] != n_features:
+        raise ValueError("eval_set and training data must have the same number of features")
+    if classes is not None:
+        y_val = _encode_labels(y_val, classes)
+    return np.ascontiguousarray(x_val, dtype=np.float64), np.ascontiguousarray(y_val, dtype=np.float64)
+
+
+def _prediction_data(estimator, X):
+    check_is_fitted(estimator, ["_model", "n_features_in_"])
+    X = check_array(X, accept_sparse=False, dtype=np.float64)
+    if X.shape[1] != estimator.n_features_in_:
+        raise ValueError(
+            f"X has {X.shape[1]} features, but {type(estimator).__name__} "
+            f"was fitted with {estimator.n_features_in_} features."
+        )
+    return np.ascontiguousarray(X, dtype=np.float64)
+
+
+class PKBoostClassifier(ClassifierMixin, BaseEstimator):
     """
     Scikit-learn compatible PKBoost binary classifier.
     
@@ -75,7 +108,7 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
         If True, automatically tune hyperparameters based on data characteristics.
     
     random_state : int, optional
-        Random seed for reproducibility (not yet implemented in Rust backend).
+        Random seed for reproducibility; passed to the native classifier.
     
     Attributes
     ----------
@@ -154,7 +187,7 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
             Target values (0 or 1 for binary classification).
         
         sample_weight : array-like of shape (n_samples,), optional
-            Sample weights (not yet implemented).
+            Sample weights are unsupported; a non-None value raises ValueError.
         
         eval_set : tuple (X_val, y_val), optional
             Validation set for early stopping.
@@ -167,34 +200,24 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
         self : object
             Fitted estimator.
         """
+        if sample_weight is not None:
+            raise ValueError("sample_weight is not supported by the native classifier fit")
         X, y = check_X_y(X, y, accept_sparse=False, dtype=np.float64)
-        
-        self.classes_ = unique_labels(y)
-        self.n_features_in_ = X.shape[1]
-        
-        if len(self.classes_) != 2:
+        classes = unique_labels(y)
+        n_features = X.shape[1]
+        if len(classes) != 2:
             raise ValueError(
-                f"PKBoostClassifier only supports binary classification. "
-                f"Got {len(self.classes_)} classes. "
-                f"Use PKBoostMultiClass for multi-class problems."
+                "PKBoostClassifier only supports binary classification. "
+                f"Got {len(classes)} classes. Use PKBoostMultiClass for multi-class problems."
             )
-        
-        y = y.astype(np.float64)
-        if not np.all(np.isin(y, [0, 1])):
-            y = (y == self.classes_[1]).astype(np.float64)
-        
-        X_val, y_val = None, None
-        if eval_set is not None:
-            X_val, y_val = eval_set
-            X_val = check_array(X_val, accept_sparse=False, dtype=np.float64)
-            y_val = y_val.astype(np.float64)
-            if not np.all(np.isin(y_val, [0, 1])):
-                y_val = (y_val == self.classes_[1]).astype(np.float64)
-        
+        y = _encode_labels(y, classes)
+        X_val, y_val = _validation_data(eval_set, n_features, classes)
         if self.auto:
-            self._model = pkboost.PKBoostClassifier.auto()
+            model = pkboost.PKBoostClassifier.auto()
+            if self.random_state is not None:
+                model.set_random_seed(self.random_state)
         else:
-            self._model = pkboost.PKBoostClassifier(
+            model = pkboost.PKBoostClassifier(
                 n_estimators=self.n_estimators,
                 learning_rate=self.learning_rate,
                 max_depth=self.max_depth,
@@ -207,34 +230,21 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
                 scale_pos_weight=self.scale_pos_weight,
                 random_seed=self.random_state,
             )
-        if self.auto and self.random_state is not None:
-            self._model.set_random_seed(self.random_state)
-        
         X = np.ascontiguousarray(X, dtype=np.float64)
-        y = np.ascontiguousarray(y, dtype=np.float64)
-        if X_val is not None:
-            X_val = np.ascontiguousarray(X_val, dtype=np.float64)
-            y_val = np.ascontiguousarray(y_val, dtype=np.float64)
-        
-        self._model.fit(X, y, x_val=X_val, y_val=y_val, verbose=verbose)
-        
-        self.feature_importances_ = self._model.get_feature_importance()
-        self.n_trees_ = self._model.get_n_trees()
-        
+        model.fit(X, y, x_val=X_val, y_val=y_val, verbose=verbose)
+        # Publish wrapper metadata only after a successful native fit.
+        feature_importances = model.get_feature_importance()
+        n_trees = model.get_n_trees()
+        self._model = model
+        self.classes_ = classes
+        self.n_features_in_ = n_features
+        self.feature_importances_ = feature_importances
+        self.n_trees_ = n_trees
         return self
-    
+
     def predict_proba(self, X):
         """Predict class probabilities."""
-        check_is_fitted(self)
-        X = check_array(X, accept_sparse=False, dtype=np.float64)
-        
-        if X.shape[1] != self.n_features_in_:
-            raise ValueError(
-                f"X has {X.shape[1]} features, but PKBoostClassifier "
-                f"was fitted with {self.n_features_in_} features."
-            )
-        
-        X = np.ascontiguousarray(X, dtype=np.float64)
+        X = _prediction_data(self, X)
         proba_class_1 = self._model.predict_proba(X)
         proba_class_0 = 1.0 - proba_class_1
         
@@ -252,12 +262,13 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
         return np.log(np.clip(proba, 1e-15, 1.0))
     
     def decision_function(self, X):
-        """Compute the decision function."""
-        check_is_fitted(self)
-        X = check_array(X, accept_sparse=False, dtype=np.float64)
-        X = np.ascontiguousarray(X, dtype=np.float64)
-        return self._model.predict_proba(X)
-    
+        """Return signed probability margin, positive for classes_[1].
+
+        This is centered probability rather than the underlying raw logit.
+        Use predict_proba(X)[:, 1] for the uncentered probability.
+        """
+        return self.predict_proba(X)[:, 1] - 0.5
+
     def score(self, X, y, sample_weight=None):
         """Return the mean accuracy."""
         from sklearn.metrics import accuracy_score
@@ -340,8 +351,13 @@ class PKBoostClassifier(BaseEstimator, ClassifierMixin):
         return instance
 
 
-class PKBoostRegressor(BaseEstimator, RegressorMixin):
-    """Scikit-learn compatible PKBoost regressor."""
+class PKBoostRegressor(RegressorMixin, BaseEstimator):
+    """Scikit-learn compatible PKBoost regressor.
+
+    Both native constructor forms currently use automatic configuration.
+    The legacy auto flag is retained for API compatibility. Native regression
+    does not expose a seed or per-row sample weights.
+    """
     
     def __init__(self, auto: bool = True, random_state: Optional[int] = None):
         self.auto = auto
@@ -349,45 +365,24 @@ class PKBoostRegressor(BaseEstimator, RegressorMixin):
     
     def fit(self, X, y, sample_weight=None, eval_set: Optional[tuple] = None, verbose: bool = False):
         """Fit the regressor."""
+        if sample_weight is not None:
+            raise ValueError("sample_weight is not supported by the native regressor fit")
+        if self.random_state is not None:
+            raise ValueError("random_state is not supported by the native regressor")
         X, y = check_X_y(X, y, accept_sparse=False, dtype=np.float64, y_numeric=True)
-        
-        self.n_features_in_ = X.shape[1]
-        y = y.astype(np.float64)
-        
-        X_val, y_val = None, None
-        if eval_set is not None:
-            X_val, y_val = eval_set
-            X_val = check_array(X_val, accept_sparse=False, dtype=np.float64)
-            y_val = y_val.astype(np.float64)
-        
-        if self.auto:
-            self._model = pkboost.PKBoostRegressorPy.auto()
-        else:
-            self._model = pkboost.PKBoostRegressorPy()
-        
+        n_features = X.shape[1]
+        X_val, y_val = _validation_data(eval_set, n_features)
+        model = pkboost.PKBoostRegressor.auto() if self.auto else pkboost.PKBoostRegressor()
         X = np.ascontiguousarray(X, dtype=np.float64)
         y = np.ascontiguousarray(y, dtype=np.float64)
-        if X_val is not None:
-            X_val = np.ascontiguousarray(X_val, dtype=np.float64)
-            y_val = np.ascontiguousarray(y_val, dtype=np.float64)
-        
-        self._model.fit(X, y, x_val=X_val, y_val=y_val, verbose=verbose)
-        self.feature_importances_ = np.zeros(self.n_features_in_)
-        
+        model.fit(X, y, x_val=X_val, y_val=y_val, verbose=verbose)
+        self._model = model
+        self.n_features_in_ = n_features
         return self
-    
+
     def predict(self, X):
         """Predict regression targets."""
-        check_is_fitted(self)
-        X = check_array(X, accept_sparse=False, dtype=np.float64)
-        
-        if X.shape[1] != self.n_features_in_:
-            raise ValueError(
-                f"X has {X.shape[1]} features, but was fitted with "
-                f"{self.n_features_in_} features."
-            )
-        
-        X = np.ascontiguousarray(X, dtype=np.float64)
+        X = _prediction_data(self, X)
         return self._model.predict(X)
     
     def score(self, X, y, sample_weight=None):
@@ -397,7 +392,7 @@ class PKBoostRegressor(BaseEstimator, RegressorMixin):
         return r2_score(y, y_pred, sample_weight=sample_weight)
 
 
-class PKBoostAdaptiveClassifier(BaseEstimator, ClassifierMixin):
+class PKBoostAdaptiveClassifier(ClassifierMixin, BaseEstimator):
     """Scikit-learn compatible adaptive PKBoost classifier with drift detection."""
     
     def __init__(self, auto: bool = True):
@@ -406,37 +401,31 @@ class PKBoostAdaptiveClassifier(BaseEstimator, ClassifierMixin):
     def fit(self, X, y, eval_set: Optional[tuple] = None, verbose: bool = False):
         """Fit the adaptive classifier."""
         X, y = check_X_y(X, y, accept_sparse=False, dtype=np.float64)
-        
-        self.classes_ = unique_labels(y)
-        self.n_features_in_ = X.shape[1]
-        
-        if len(self.classes_) != 2:
+        classes = unique_labels(y)
+        if len(classes) != 2:
             raise ValueError("PKBoostAdaptiveClassifier only supports binary classification.")
-        
-        y = (y == self.classes_[1]).astype(np.float64)
-        
-        X_val, y_val = None, None
-        if eval_set is not None:
-            X_val, y_val = eval_set
-            X_val = check_array(X_val, accept_sparse=False, dtype=np.float64)
-            y_val = (y_val == self.classes_[1]).astype(np.float64)
-        
+        n_features = X.shape[1]
+        X_val, y_val = _validation_data(eval_set, n_features, classes)
+        y = _encode_labels(y, classes)
         X = np.ascontiguousarray(X, dtype=np.float64)
-        y = np.ascontiguousarray(y, dtype=np.float64)
-        if X_val is not None:
-            X_val = np.ascontiguousarray(X_val, dtype=np.float64)
-            y_val = np.ascontiguousarray(y_val, dtype=np.float64)
-        
-        self._model = pkboost.PKBoostAdaptive()
-        self._model.fit_initial(X, y, x_val=X_val, y_val=y_val, verbose=verbose)
-        
+        model = pkboost.PKBoostAdaptive()
+        model.fit_initial(X, y, x_val=X_val, y_val=y_val, verbose=verbose)
+        state = model.get_state()
+        vulnerability = model.get_vulnerability_score()
+        count = model.get_metamorphosis_count()
+        self._model = model
+        self.classes_ = classes
+        self.n_features_in_ = n_features
+        self.state_ = state
+        self.vulnerability_score_ = vulnerability
+        self.metamorphosis_count_ = count
         return self
-    
+
     def observe_batch(self, X, y, verbose: bool = False):
-        """Observe a new batch of data and potentially trigger adaptation."""
+        """Monitor a new labeled batch; the incumbent is retained pending independent evidence."""
         check_is_fitted(self)
         X = check_array(X, accept_sparse=False, dtype=np.float64)
-        y = (y == self.classes_[1]).astype(np.float64)
+        y = (np.asarray(y) == self.classes_[1]).astype(np.float64)
         
         X = np.ascontiguousarray(X, dtype=np.float64)
         y = np.ascontiguousarray(y, dtype=np.float64)
@@ -449,10 +438,7 @@ class PKBoostAdaptiveClassifier(BaseEstimator, ClassifierMixin):
     
     def predict_proba(self, X):
         """Predict class probabilities."""
-        check_is_fitted(self)
-        X = check_array(X, accept_sparse=False, dtype=np.float64)
-        X = np.ascontiguousarray(X, dtype=np.float64)
-        
+        X = _prediction_data(self, X)
         proba_class_1 = self._model.predict_proba(X)
         proba_class_0 = 1.0 - proba_class_1
         

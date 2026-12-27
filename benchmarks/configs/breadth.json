@@ -1,0 +1,1 @@
+{"role":"diagnostic","cases":["balanced_low","moderate","rare","wide","sparse","missing","multi","regress","breast_cancer","diabetes","wine","large"],"seeds":[17201],"threads":[1],"budgets":[30],"repetitions":3,"timeout_seconds":300}

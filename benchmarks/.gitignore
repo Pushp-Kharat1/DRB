@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+results/
+outputs/
+local-config*.json

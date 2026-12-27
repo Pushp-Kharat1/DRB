@@ -1,0 +1,1 @@
+{"role":"diagnostic","cases":["moderate","rare"],"seeds":[17201,17202,17203],"threads":[1],"budgets":[10,30,100,200],"repetitions":3,"timeout_seconds":300}

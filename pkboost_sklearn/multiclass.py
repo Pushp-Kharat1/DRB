@@ -4,14 +4,15 @@ import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.utils.validation import check_X_y, check_array, check_is_fitted
 from sklearn.utils.multiclass import unique_labels
+from .sklearn_interface import _encode_labels, _validation_data, _prediction_data
 
 try:
-    from pkboost import PKBoostMultiClassPy as _PKBoostMultiClass
+    from pkboost import PKBoostMultiClass as _PKBoostMultiClass
 except ImportError:
-    raise ImportError("PKBoost not installed. Run: pip install pkboost")
+    raise ImportError("Native PKBoost extension is unavailable; verify the installed DRB artifact.")
 
 
-class PKBoostMultiClass(BaseEstimator, ClassifierMixin):
+class PKBoostMultiClass(ClassifierMixin, BaseEstimator):
     """Scikit-learn compatible PKBoost multi-class classifier.
     
     Parameters
@@ -52,40 +53,22 @@ class PKBoostMultiClass(BaseEstimator, ClassifierMixin):
         """
         X, y = check_X_y(X, y, dtype=np.float64, order='C')
         
-        self.classes_ = unique_labels(y)
-        n_classes = len(self.classes_)
-        
-        if self.n_classes is None:
-            self.n_classes = n_classes
-        elif self.n_classes != n_classes:
+        classes = unique_labels(y)
+        n_classes = len(classes)
+        if self.n_classes is not None and self.n_classes != n_classes:
             raise ValueError(f"n_classes={self.n_classes} but y has {n_classes} classes")
-        
-        self.n_features_in_ = X.shape[1]
-        
-        # Prepare eval_set
-        x_val, y_val = None, None
-        if eval_set is not None:
-            x_val, y_val = eval_set
-            x_val = check_array(x_val, dtype=np.float64, order='C')
-            y_val = np.asarray(y_val)
-            if not np.isin(y_val, self.classes_).all():
-                raise ValueError("eval_set labels must all appear in the training labels")
-            y_val = np.searchsorted(self.classes_, y_val).astype(np.float64)
-
-        # The Rust core uses contiguous class indices, while sklearn preserves
-        # the caller's original labels in classes_.
-        y_encoded = np.searchsorted(self.classes_, y).astype(np.float64)
-
-        # Create model after input validation and label encoding.
-        self._model = _PKBoostMultiClass(n_classes=self.n_classes)
-        
-        # Fit
+        n_features = X.shape[1]
+        x_val, y_val = _validation_data(eval_set, n_features, classes)
+        y_encoded = _encode_labels(y, classes)
+        model = _PKBoostMultiClass(n_classes=n_classes)
         X = np.ascontiguousarray(X, dtype=np.float64)
-        y_encoded = np.ascontiguousarray(y_encoded, dtype=np.float64)
-        self._model.fit(X, y_encoded, x_val=x_val, y_val=y_val, verbose=self.verbose)
-        
+        model.fit(X, y_encoded, x_val=x_val, y_val=y_val, verbose=self.verbose)
+        self._model = model
+        self.classes_ = classes
+        self.n_features_in_ = n_features
+        self.n_classes_ = n_classes
         return self
-    
+
     def predict(self, X):
         """Predict class labels.
         
@@ -99,9 +82,7 @@ class PKBoostMultiClass(BaseEstimator, ClassifierMixin):
         y_pred : ndarray of shape (n_samples,)
             Predicted class labels.
         """
-        check_is_fitted(self, ['_model', 'classes_'])
-        X = check_array(X, dtype=np.float64, order='C')
-        X = np.ascontiguousarray(X, dtype=np.float64)
+        X = _prediction_data(self, X)
         
         class_indices = self._model.predict(X)
         return self.classes_[np.asarray(class_indices, dtype=np.intp)]
@@ -119,12 +100,10 @@ class PKBoostMultiClass(BaseEstimator, ClassifierMixin):
         proba : ndarray of shape (n_samples, n_classes)
             Class probabilities.
         """
-        check_is_fitted(self, ['_model', 'classes_'])
-        X = check_array(X, dtype=np.float64, order='C')
-        X = np.ascontiguousarray(X, dtype=np.float64)
+        X = _prediction_data(self, X)
         return self._model.predict_proba(X)
     
-    def score(self, X, y):
+    def score(self, X, y, sample_weight=None):
         """Return the mean accuracy.
         
         Parameters
@@ -140,4 +119,4 @@ class PKBoostMultiClass(BaseEstimator, ClassifierMixin):
             Mean accuracy.
         """
         from sklearn.metrics import accuracy_score
-        return accuracy_score(y, self.predict(X))
+        return accuracy_score(y, self.predict(X), sample_weight=sample_weight)
