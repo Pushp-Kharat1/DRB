@@ -363,6 +363,10 @@ impl OptimizedPKBoostShannon {
             ));
         }
         let y_slice = y.as_slice().ok_or("y must be contiguous")?;
+        let binary = |values: &[f64]| values.iter().all(|&v| v == 0.0 || v == 1.0);
+        if !binary(y_slice) {
+            return Err("Binary targets must be 0 or 1".into());
+        }
         if let Some((x_val, y_val)) = eval_set {
             if x_val.ncols() != n_features {
                 return Err(format!(
@@ -381,6 +385,9 @@ impl OptimizedPKBoostShannon {
             let labels = y_val
                 .as_slice()
                 .ok_or("validation labels must be contiguous")?;
+            if !binary(labels) {
+                return Err("Binary validation targets must be 0 or 1".into());
+            }
             if labels.is_empty() {
                 return Err("Explicit validation data must be nonempty".into());
             }
@@ -720,7 +727,10 @@ impl OptimizedPKBoostShannon {
             return Err("Model not fitted".to_string());
         }
 
-        let histogram_builder = self.histogram_builder.as_ref().unwrap();
+        let histogram_builder = self.histogram_builder.as_ref().ok_or("Missing fitted histogram")?;
+        if x.ncols() != histogram_builder.n_bins_per_feature.len() {
+            return Err("Prediction feature count differs from training".into());
+        }
         let transposed_data = histogram_builder.transform_transposed_u8(x);
         let n_samples = transposed_data.n_samples;
         let sample_indices: Vec<usize> = (0..n_samples).collect();
@@ -747,7 +757,10 @@ impl OptimizedPKBoostShannon {
             return Err("Model not fitted".to_string());
         }
 
-        let histogram_builder = self.histogram_builder.as_ref().unwrap();
+        let histogram_builder = self.histogram_builder.as_ref().ok_or("Missing fitted histogram")?;
+        if x.ncols() != histogram_builder.n_bins_per_feature.len() {
+            return Err("Prediction feature count differs from training".into());
+        }
         let transposed_data = histogram_builder.transform_transposed_u8(x);
 
         let n_samples = transposed_data.n_samples;
@@ -774,11 +787,17 @@ impl OptimizedPKBoostShannon {
         x: ArrayView2<'_, f64>,
         batch_size: usize,
     ) -> Result<Array1<f64>, String> {
+        if batch_size == 0 {
+            return Err("Prediction batch size must be positive".into());
+        }
         if !self.fitted {
             return Err("Model not fitted".to_string());
         }
 
-        let histogram_builder = self.histogram_builder.as_ref().unwrap();
+        let histogram_builder = self.histogram_builder.as_ref().ok_or("Missing fitted histogram")?;
+        if x.ncols() != histogram_builder.n_bins_per_feature.len() {
+            return Err("Prediction feature count differs from training".into());
+        }
         let transposed_data = histogram_builder.transform_transposed_u8(x);
         let mut all_predictions = Vec::with_capacity(transposed_data.n_samples);
 

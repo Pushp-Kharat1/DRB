@@ -464,7 +464,10 @@ impl PKBoostRegressor {
             return Err("Model not fitted".to_string());
         }
 
-        let hb = self.histogram_builder.as_ref().unwrap();
+        let hb = self.histogram_builder.as_ref().ok_or("Missing fitted histogram")?;
+        if x.ncols() != hb.n_bins_per_feature.len() {
+            return Err("Prediction feature count differs from training".into());
+        }
         let transposed = hb.transform_transposed_u8(x);
 
         let mut preds = vec![self.base_score; transposed.n_samples];
@@ -496,7 +499,10 @@ impl PKBoostRegressor {
             return Err("Model not fitted".to_string());
         }
 
-        let hb = self.histogram_builder.as_ref().unwrap();
+        let hb = self.histogram_builder.as_ref().ok_or("Missing fitted histogram")?;
+        if x.ncols() != hb.n_bins_per_feature.len() {
+            return Err("Prediction feature count differs from training".into());
+        }
         let transposed = hb.transform_transposed_u8(x);
         let n_samples = transposed.n_samples;
 
