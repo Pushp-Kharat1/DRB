@@ -591,17 +591,18 @@ impl PKBoostRegressorPy {
             _ => None,
         };
 
-        if self.model.is_none() {
-            let mut auto_model = PKBoostRegressor::auto(x_view, y_view);
-            auto_model
-                .fit(x_view, y_view, eval_set, verbose)
-                .map_err(|e| PyValueError::new_err(format!("Training failed: {}", e)))?;
-            self.model = Some(auto_model);
-        } else if let Some(ref mut model) = self.model {
-            model
-                .fit(x_view, y_view, eval_set, verbose)
-                .map_err(|e| PyValueError::new_err(format!("Training failed: {}", e)))?;
+        // Auto configuration depends on this fit's targets and dimensions.
+        // Publish the replacement only after all training succeeds.
+        if y_view.is_empty() || y_view.len() != x_view.nrows()
+            || x_view.ncols() == 0 || !y_view.iter().all(|v| v.is_finite())
+        {
+            return Err(PyValueError::new_err("Expected nonempty X and one finite target per row"));
         }
+        let mut candidate = PKBoostRegressor::auto(x_view, y_view);
+        candidate
+            .fit(x_view, y_view, eval_set, verbose)
+            .map_err(|e| PyValueError::new_err(format!("Training failed: {}", e)))?;
+        self.model = Some(candidate);
         self.fitted = true;
         Ok(())
     }

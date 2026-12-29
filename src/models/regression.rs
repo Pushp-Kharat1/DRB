@@ -245,6 +245,10 @@ impl PKBoostRegressor {
             }
         }
 
+        let mean = self.loss_fn.init_score(y_slice);
+        if !mean.is_finite() {
+            return Err("Non-finite initial target mean".into());
+        }
         // A new fit replaces the previous ensemble and fitted bin edges.
         self.trees.clear();
         self.histogram_builder = None;
@@ -252,10 +256,6 @@ impl PKBoostRegressor {
         self.best_score = f64::INFINITY;
         self.fitted = false;
 
-        let mean = self.loss_fn.init_score(y_slice);
-        if !mean.is_finite() {
-            return Err("Non-finite initial target mean".into());
-        }
         self.base_score = match self.loss_type {
             // Mean is the constant response optimum; all-zero counts are a boundary
             // case. Use the existing Poisson Hessian floor as a positive response floor.

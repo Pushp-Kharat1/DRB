@@ -22,7 +22,6 @@ pub fn gather_node_stats_into(
     y: &[f64],
     out: &mut Vec<[f64; 4]>,
 ) {
-    #[cfg(not(feature = "codex-skip-index-validation"))]
     if let Some(&max_idx) = indices.iter().max() {
         assert!(
             max_idx < grad.len() && max_idx < hess.len() && max_idx < y.len(),
@@ -30,22 +29,7 @@ pub fn gather_node_stats_into(
         );
     }
     out.clear();
-    if out.capacity() < indices.len() {
-        out.reserve(indices.len());
-    }
-    unsafe {
-        out.set_len(indices.len());
-    }
-    for (d, &i) in out.iter_mut().zip(indices) {
-        unsafe {
-            *d = [
-                *grad.get_unchecked(i),
-                *hess.get_unchecked(i),
-                *y.get_unchecked(i),
-                1.0,
-            ];
-        }
-    }
+    out.extend(indices.iter().map(|&i| [grad[i], hess[i], y[i], 1.0]));
 }
 
 /// In-place parallel gather per-sample `[grad, hess, y, 1.0]` into a pre-allocated/pooled buffer.
@@ -56,32 +40,18 @@ pub fn gather_node_stats_par_into(
     y: &[f64],
     out: &mut Vec<[f64; 4]>,
 ) {
-    #[cfg(not(feature = "codex-skip-index-validation"))]
     if let Some(&max_idx) = indices.iter().max() {
         assert!(
             max_idx < grad.len() && max_idx < hess.len() && max_idx < y.len(),
             "sample index {max_idx} out of range"
         );
     }
-    out.clear();
-    if out.capacity() < indices.len() {
-        out.reserve(indices.len());
-    }
-    unsafe {
-        out.set_len(indices.len());
-    }
+    out.resize(indices.len(), [0.0; 4]);
     out.par_chunks_mut(GATHER_CHUNK)
         .zip(indices.par_chunks(GATHER_CHUNK))
         .for_each(|(dst, idx)| {
             for (d, &i) in dst.iter_mut().zip(idx) {
-                unsafe {
-                    *d = [
-                        *grad.get_unchecked(i),
-                        *hess.get_unchecked(i),
-                        *y.get_unchecked(i),
-                        1.0,
-                    ];
-                }
+                *d = [grad[i], hess[i], y[i], 1.0];
             }
         });
 }
@@ -121,7 +91,6 @@ pub fn gather_node_stats_par(
 
 #[cold]
 #[inline(never)]
-#[cfg(not(feature = "codex-skip-index-validation"))]
 fn invalid_sample_index(idx: usize, n_samples: usize) -> ! {
     panic!("Invalid sample index found: {idx} >= n_samples ({n_samples})")
 }
@@ -224,6 +193,9 @@ impl TransposedData {
     }
 
     pub fn get_feature_values(&self, feature_idx: usize) -> &[u8] {
+        // Public metadata can change after construction. Check the backing array
+        // before any histogram consumer obtains a pointer to this row.
+        assert_eq!(self.features.dim(), (self.n_features, self.n_samples));
         self.features.row(feature_idx).to_slice().unwrap()
     }
 
@@ -263,7 +235,6 @@ impl TransposedData {
 
         let max_bin = n_bins - 1;
 
-        #[cfg(not(feature = "codex-skip-index-validation"))]
         if let Some(&max_idx) = indices.iter().max() {
             if max_idx >= self.n_samples {
                 invalid_sample_index(max_idx, self.n_samples);
@@ -412,7 +383,6 @@ impl TransposedData {
         assert_eq!(feature_values.len(), self.n_samples);
         let max_bin = n_bins - 1;
 
-        #[cfg(not(feature = "codex-skip-index-validation"))]
         if let Some(&max_idx) = indices.iter().max() {
             if max_idx >= self.n_samples {
                 invalid_sample_index(max_idx, self.n_samples);
@@ -512,7 +482,6 @@ impl TransposedData {
         let max_bin_a = n_bins_a - 1;
         let max_bin_b = n_bins_b - 1;
 
-        #[cfg(not(feature = "codex-skip-index-validation"))]
         if let Some(&max_idx) = indices.iter().max() {
             if max_idx >= self.n_samples {
                 invalid_sample_index(max_idx, self.n_samples);

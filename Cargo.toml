@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.85.0"
 name = "pkboost"
-version = "2.2.0"
+version = "2.2.1-alpha.1"
 authors = ["Pushp Kharat <kharatpushp16@outlook.com>"]
 build = false
 exclude = [
@@ -35,7 +35,7 @@ autoexamples = false
 autotests = false
 autobenches = false
 description = "DRB (Drift-Resilient Booster), formerly PKBoost: gradient boosting with experimental drift adaptation"
-homepage = "https://github.com/Pushp-Kharat1/PkBoost"
+homepage = "https://github.com/PushpKharat/DRB"
 documentation = "https://docs.rs/pkboost"
 readme = "README.md"
 keywords = [
@@ -50,7 +50,7 @@ categories = [
     "algorithms",
 ]
 license = "GPL-3.0"
-repository = "https://github.com/Pushp-Kharat1/PkBoost"
+repository = "https://github.com/PushpKharat/DRB"
 
 [lib]
 name = "pkboost"
@@ -67,7 +67,6 @@ path = "benchmarks/native/benchmark.rs"
 [features]
 default = []
 codex-node-order-instrumentation = []
-codex-skip-index-validation = []
 codex-legacy-bin-convention = []
 
 #[dependencies.fork_union]

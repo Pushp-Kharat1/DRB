@@ -677,7 +677,7 @@ fn partition_into_optimized(
 
     unsafe {
         for &i in indices {
-            let val = *feature_values.get_unchecked(i);
+            let val = feature_values[i];
             let goes_left = (val <= thresh_u8) as usize;
             let goes_right = goes_left ^ 1;
 
