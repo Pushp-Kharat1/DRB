@@ -85,6 +85,8 @@ Historical PKBoost material: [feature catalog](docs/FEATURES.md), [benchmark rep
 
 Contributions are welcome through [issues and pull requests](https://github.com/Pushp-Kharat1/PkBoost). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change.
 
+If you are using AI agents to contribute to DRB, please use [AGENTS.md](AGENTS.md) as a mandatory verification layer throughout implementation, testing, and pre-submission review. Contributors remain responsible for the correctness and integrity of all AI-assisted changes.
+
 The repository includes [Apache 2.0](LICENSE) and [GPLv3](LICENSE-GPL) license texts. Check the license terms applicable to the package you use.
 
 ## Citation

@@ -49,6 +49,10 @@ For significant changes, please **open an issue first** to discuss:
 
 This helps avoid duplicate work and ensures alignment with project goals.
 
+### AI-assisted contributions
+
+If you use AI assistance, follow [AGENTS.md](AGENTS.md) as a mandatory verification layer throughout implementation, testing, and pre-submission review. You remain responsible for every change. Disclose material AI assistance, provide verification evidence and describe known limitations and unverified assumptions in the pull request. Complete the applicable checklist and explain any items that are not applicable or remain unverified.
+
 ## Development Setup
 
 ### Prerequisites
