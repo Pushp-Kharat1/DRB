@@ -26,6 +26,7 @@ pub struct Config {
     pub subsample: f64,
     pub colsample_bytree: f64,
     pub scale_pos_weight: f64,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub random_seed: Option<u64>,
 }
 fn require(ok: bool, msg: &str) -> Result<()> {
@@ -89,6 +90,8 @@ fn pair<const B: bool>((x, y): Pair, width: usize) -> Result<()> {
 #[serde(deny_unknown_fields)]
 struct State {
     version: u32,
+    contract: String,
+    fitted: bool,
     objective: String,
     config: Config,
     width: usize,
@@ -102,6 +105,9 @@ impl State {
         let h = &self.histogram;
         require(
             self.version == 1
+                && self.fitted
+                && self.contract == contract::<B>()
+                && self.config.n_estimators.saturating_mul(self.width) <= 2_000_000
                 && self.objective == if B { "binary" } else { "mse" }
                 && self.base.is_finite()
                 && (1..=4096).contains(&self.width)
@@ -197,6 +203,8 @@ impl<const B: bool> Model<B> {
         };
         let state = State {
             version: 1,
+            contract: contract::<B>().into(),
+            fitted: true,
             objective: if B { "binary" } else { "mse" }.into(),
             config: c.clone(),
             width: x.ncols(),
@@ -247,7 +255,7 @@ impl Mse {
 mod scope_tests {
     use super::*;
     use ndarray::array;
-    fn config() -> Config {
+    pub(super) fn config() -> Config {
         Config {
             n_estimators: 3,
             learning_rate: 0.05,
@@ -297,4 +305,99 @@ mod scope_tests {
         r.fit(x.view(), bad.view(), None, false).unwrap();
         assert_eq!(before, r.predict(x.view()).unwrap());
     }
+}
+
+// Private diagnostic schema. A future change to training semantics requires a new version.
+fn contract<const B: bool>() -> &'static str {
+    if B {
+        "d6-unit-positional-clipped-training-additive-sigmoid"
+    } else {
+        "d6-unit-positional-mse-additive-identity"
+    }
+}
+const MAX_BYTES: usize = 32 * 1024 * 1024;
+impl<const B: bool> Model<B> {
+    pub fn to_json(&self) -> Result<String> {
+        let s = self.fitted()?;
+        s.check::<B>()?;
+        let text = serde_json::to_string(s).map_err(|e| e.to_string())?;
+        require(text.len() <= MAX_BYTES, "model exceeds diagnostic limit")?;
+        Ok(text)
+    }
+    pub fn from_bytes(data: &[u8]) -> Result<Self> {
+        require(data.len() <= MAX_BYTES, "model exceeds diagnostic limit")?;
+        let state: State = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+        state.check::<B>()?;
+        Ok(Self {
+            config: state.config.clone(),
+            state: Some(state),
+        })
+    }
+    pub fn restore(&mut self, data: &[u8]) -> Result<()> {
+        let staged = Self::from_bytes(data)?;
+        require(
+            staged.config == self.config,
+            "requested configuration differs from fitted configuration",
+        )?;
+        *self = staged;
+        Ok(())
+    }
+    pub fn load(path: &std::path::Path) -> Result<Self> {
+        use std::io::Read;
+        let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        let mut buf = Vec::new();
+        f.take(MAX_BYTES as u64 + 1)
+            .read_to_end(&mut buf)
+            .map_err(|e| e.to_string())?;
+        Self::from_bytes(&buf)
+    }
+    pub fn save(&self, path: &std::path::Path) -> Result<()> {
+        use std::io::Write;
+        let payload = self.to_json()?;
+        let tmp = path.with_file_name(format!(
+            ".brp-{}-{}.tmp",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        let mut f = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&tmp)
+            .map_err(|e| e.to_string())?;
+        let result = f.write_all(payload.as_bytes()).and_then(|_| f.sync_all());
+        drop(f);
+        let result = result.and_then(|_| std::fs::rename(&tmp, path));
+        if result.is_err() {
+            let _ = std::fs::remove_file(tmp);
+        }
+        result.map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn restore_transaction() {
+    use ndarray::array;
+    let mut m = Binary::new(scope_tests::config()).unwrap();
+    let x = array![[0.], [1.], [2.], [3.], [4.], [5.]];
+    let y = array![0., 0., 0., 1., 1., 1.];
+    m.fit(x.view(), y.view(), None, false).unwrap();
+    let text = m.to_json().unwrap();
+    assert!(Mse::from_bytes(text.as_bytes()).is_err());
+    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for (key, val) in [
+        ("/version", 0),
+        ("/width", 0),
+        ("/config/scale_pos_weight", 3),
+        ("/trees/0/left_children/0", 0),
+        ("/trees/0/split_features/0", 1),
+        ("/histogram/n_bins_per_feature/0", 0),
+    ] {
+        let mut bad = doc.clone();
+        *bad.pointer_mut(key).unwrap() = val.into();
+        assert!(m.restore(bad.to_string().as_bytes()).is_err(), "{key}");
+        assert_eq!(m.to_json().unwrap(), text);
+    }
+    m.restore(text.as_bytes()).unwrap();
+    assert_eq!(m.to_json().unwrap(), text);
 }

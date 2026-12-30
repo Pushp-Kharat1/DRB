@@ -13,6 +13,7 @@ assert len(set(ordinary + excluded)) == 91
 if sys.argv[2:] == ["--restricted"]:
     ordinary = ordinary + [
         "restricted::scope_tests::transaction",
+        "restricted::restore_transaction",
         "restricted::scope_tests::unit_and_capacity",
     ]
 exe = str(pathlib.Path(sys.argv[1]).resolve(strict=True))
