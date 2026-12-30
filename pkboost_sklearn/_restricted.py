@@ -161,10 +161,9 @@ class _Restricted(BaseEstimator):
         if data is not None:
             model = staged._native.from_bytes(data)
             doc = json.loads(model.to_json())
-            requested = staged._requested()
-            requested.pop("objective", None)
-            if any(doc["config"][k] != v for k, v in requested.items()):
-                raise ValueError("requested and fitted parameters disagree")
+            # Pending constructor parameters govern the next fit. Native bytes
+            # carry the independently validated effective configuration.
+            staged._native(**staged._requested())
             staged.feature_importances_ = model.get_feature_importance()
             staged._model = model
             staged.n_features_in_ = doc["width"]
