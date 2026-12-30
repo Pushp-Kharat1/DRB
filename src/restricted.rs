@@ -468,3 +468,46 @@ fn restore_transaction() {
     m.restore(text.as_bytes()).unwrap();
     assert_eq!(m.to_json().unwrap(), text);
 }
+
+#[test]
+fn validation_chronology() {
+    fn exercise<const B: bool>(early: usize, limit: usize, late: usize) {
+        let mut c = scope_tests::config();
+        c.n_estimators = 1;
+        let mut m = Model::<B>::new(c).unwrap();
+        let x = ndarray::Array2::from_shape_fn((40, 1), |(i, _)| i as f64);
+        let y = x.column(0).mapv(|v| f64::from(v >= 20.));
+        m.fit(x.view(), y.view(), Some((x.view(), y.view())), false)
+            .unwrap();
+        let original = m.to_json().unwrap();
+        let mut doc: serde_json::Value = serde_json::from_str(&original).unwrap();
+        for (count, max, reason, ok) in [
+            (1, 1, "Validation", false),
+            (early, early, "Validation", false),
+            (limit, limit, "Validation", true),
+            (limit, limit, "Limit", false),
+            (limit, late + 1, "Validation", false),
+            (limit, late + 1, "EmptySample", false),
+            (limit, late + 1, "Unsplittable", true),
+            (late, late + 1, "Validation", true),
+            (late + 1, late + 1, "Validation", false),
+            (late + 1, late + 1, "Limit", false),
+        ] {
+            doc["completed"] = count.into();
+            doc["config"]["n_estimators"] = max.into();
+            doc["stop"] = reason.into();
+            let bytes = serde_json::to_vec(&doc).unwrap();
+            assert_eq!(
+                Model::<B>::from_bytes(&bytes).is_ok(),
+                ok,
+                "{B} {count} {max} {reason}"
+            );
+            if !ok {
+                assert!(m.restore(&bytes).is_err());
+                assert_eq!(original, m.to_json().unwrap());
+            }
+        }
+    }
+    exercise::<true>(1480, 1481, 1500);
+    exercise::<false>(50, 51, 60);
+}
