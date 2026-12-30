@@ -650,7 +650,7 @@ fn audit_checkpoint(d: &CheckpointData) -> Result<(), DurableError> {
                     || next.owner != owner
                     || next.generation != generation.checked_add(1).ok_or(DurableError::State)?
                     || !fit_valid(fit, at, &observed)
-                    || refits >= cfg.attempts + 1
+                    || refits > cfg.attempts
                 {
                     return Err(DurableError::State);
                 }
@@ -659,7 +659,7 @@ fn audit_checkpoint(d: &CheckpointData) -> Result<(), DurableError> {
                 incumbent_fit = Some(fit.clone());
             }
             LedgerKind::RefitFailed { fit } => {
-                if active.is_some() || !fit_valid(fit, at, &observed) || refits >= cfg.attempts + 1
+                if active.is_some() || !fit_valid(fit, at, &observed) || refits > cfg.attempts
                 {
                     return Err(DurableError::State);
                 }

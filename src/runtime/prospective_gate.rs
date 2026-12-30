@@ -541,7 +541,7 @@ impl Session {
         if self.candidate.is_some() {
             return Err(Error::Busy);
         }
-        if self.refits >= self.c.attempts + 1 {
+        if self.refits > self.c.attempts {
             return Err(Error::Budget);
         }
         let generation = self

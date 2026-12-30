@@ -146,10 +146,11 @@ pub fn auto_tune_principled(
 
     // MIN CHILD WEIGHT: Prevent overfitting on rare samples
     let pos_samples = n_samples as f64 * pos_ratio;
+    let pos_samples = if pos_samples.is_nan() { 0.0 } else { pos_samples };
     model.min_child_weight = match imbalance_level {
-        "extreme" => (pos_samples * 0.02).max(2.0).min(10.0),
-        "high" => (pos_samples * 0.01).max(1.5).min(8.0),
-        _ => (pos_samples * 0.005).max(1.0).min(5.0),
+        "extreme" => (pos_samples * 0.02).clamp(2.0, 10.0),
+        "high" => (pos_samples * 0.01).clamp(1.5, 8.0),
+        _ => (pos_samples * 0.005).clamp(1.0, 5.0),
     };
 
     // SUBSAMPLING: Always subsample for speed and regularization
