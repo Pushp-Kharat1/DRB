@@ -146,6 +146,32 @@ pub struct Model<const B: bool> {
     state: Option<State>,
 }
 impl<const B: bool> Model<B> {
+    pub(crate) fn accepts(objective: Option<&str>) -> bool {
+        if B {
+            matches!(objective, None | Some("binary"))
+        } else {
+            objective == Some("mse")
+        }
+    }
+    pub(crate) fn count(&self) -> Result<usize> {
+        Ok(self.fitted()?.trees.len())
+    }
+    pub(crate) fn importance(&self) -> Result<Vec<f64>> {
+        let s = self.fitted()?;
+        let mut out = vec![0.; s.width];
+        for tree in &s.trees {
+            for f in tree.get_used_features() {
+                out[f] += 1.;
+            }
+        }
+        let total: f64 = out.iter().sum();
+        if total > 0. {
+            for x in &mut out {
+                *x /= total;
+            }
+        }
+        Ok(out)
+    }
     pub fn new(config: Config) -> Result<Self> {
         config.validate()?;
         Ok(Self {

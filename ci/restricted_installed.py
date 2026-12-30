@@ -46,6 +46,11 @@ if "--observe" in sys.argv:
     print("HISTORICAL", errors)
     sys.exit(0)
 assert n.RESTRICTED_V1
+for v in [True, np.array(1.), [1.]]:
+    reject("native scalar enforcement", lambda:n.PKBoostClassifier(scale_pos_weight=v))
+reject("explicit native Huber",lambda:n.PKBoostRegressor(objective="huber"))
+reject("explicit native auto",lambda:n.PKBoostRegressor(objective="auto"))
+reject("alias weight",lambda:sk.sklearn_interface.PKBoostClassifier(scale_pos_weight=3.))
 from pkboost_sklearn.sklearn_interface import PKBoostClassifier
 assert PKBoostClassifier is C
 for cls,opts in [(C,{}),(sk.PKBoostRegressor,dict(objective="mse"))]:
@@ -82,6 +87,8 @@ for cls,opts in [(C,{}),(sk.PKBoostRegressor,dict(objective="mse"))]:
     np.testing.assert_array_equal(pickle.loads(pickle.dumps(m)).predict(x),pred)
     with tempfile.TemporaryDirectory() as d:
         path=str(Path(d)/"state")
+        m.save_model(path)
+        np.testing.assert_array_equal(cls.load_model(path).predict(x),pred)
         m._model.save(path)
         assert type(m._model).load(path).to_bytes()==before
     m.fit(x,target)

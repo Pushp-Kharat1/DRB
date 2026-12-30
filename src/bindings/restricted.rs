@@ -22,6 +22,14 @@ fn yview<'a>(y: &'a PyReadonlyArray1<'_, f64>) -> PyResult<ndarray::ArrayView1<'
     Ok(y.as_array())
 }
 
+fn unit(value: &Bound<'_, PyAny>) -> PyResult<f64> {
+    use pyo3::types::{PyFloat, PyInt};
+    if !(value.is_exact_instance_of::<PyInt>() || value.is_exact_instance_of::<PyFloat>()) {
+        return Err(invalid("weight must be a numeric unit scalar".into()));
+    }
+    value.extract()
+}
+
 macro_rules! interface {
 ($name:ident,$kind:ty,$split:literal,$($extra:item),*)=>{
 #[pyclass(module="pkboost")]
@@ -30,8 +38,10 @@ struct $name{inner:$kind}
 #[pymethods]
 impl $name{
 #[new]
-#[pyo3(signature=(n_estimators=1000,learning_rate=0.05,max_depth=6,min_samples_split=$split,min_child_weight=1.0,reg_lambda=1.0,gamma=0.0,subsample=0.8,colsample_bytree=0.8,scale_pos_weight=1.0,random_seed=None))]
-fn new(n_estimators:usize,learning_rate:f64,max_depth:usize,min_samples_split:usize,min_child_weight:f64,reg_lambda:f64,gamma:f64,subsample:f64,colsample_bytree:f64,scale_pos_weight:f64,random_seed:Option<u64>)->PyResult<Self>{
+#[pyo3(signature=(n_estimators=1000,learning_rate=0.05,max_depth=6,min_samples_split=$split,min_child_weight=1.0,reg_lambda=1.0,gamma=0.0,subsample=0.8,colsample_bytree=0.8,scale_pos_weight=1.0,random_seed=None,*,objective=None))]
+fn new(n_estimators:usize,learning_rate:f64,max_depth:usize,min_samples_split:usize,min_child_weight:f64,reg_lambda:f64,gamma:f64,subsample:f64,colsample_bytree:f64,#[pyo3(from_py_with=unit)] scale_pos_weight:f64,random_seed:Option<u64>,objective:Option<&str>)->PyResult<Self>{
+if !<$kind>::accepts(objective){return Err(invalid("explicit supported objective required".into()))}
+
 let config=Config{n_estimators,learning_rate,max_depth,min_samples_split,min_child_weight,reg_lambda,gamma,subsample,colsample_bytree,scale_pos_weight,random_seed};
 Ok(Self{inner:<$kind>::new(config).map_err(invalid)?})
 }
@@ -42,6 +52,12 @@ let v=match (&x_val,&y_val){
 _=>return Err(invalid("validation requires both arrays".into()))
 };
 self.inner.fit(xview(&x)?,yview(&y)?,v,verbose).map_err(invalid)
+}
+#[getter]
+fn is_fitted(&self)->bool{self.inner.count().is_ok()}
+fn get_n_trees(&self)->PyResult<usize>{self.inner.count().map_err(invalid)}
+fn get_feature_importance<'py>(&self,py:Python<'py>)->PyResult<Bound<'py,PyArray1<f64>>>{
+Ok(PyArray1::from_vec(py,self.inner.importance().map_err(invalid)?))
 }
 fn to_json(&self)->PyResult<String>{self.inner.to_json().map_err(invalid)}
 fn to_bytes<'py>(&self,py:Python<'py>)->PyResult<Bound<'py,PyBytes>>{Ok(PyBytes::new(py,self.to_json()?.as_bytes()))}

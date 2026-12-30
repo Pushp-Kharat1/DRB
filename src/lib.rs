@@ -406,7 +406,7 @@ pub(crate) use metrics::{calculate_pr_auc, calculate_roc_auc, calculate_shannon_
 #[cfg(not(feature = "restricted"))]
 pub use model::{OptimizedPKBoostShannon, PKBoostBuilder};
 #[cfg(feature = "restricted")]
-pub(crate) use model::{OptimizedPKBoostShannon, PKBoostBuilder};
+pub use restricted::Binary as OptimizedPKBoostShannon;
 #[cfg(not(feature = "restricted"))]
 pub use multiclass::MultiClassPKBoost;
 #[cfg(feature = "restricted")]
@@ -441,10 +441,7 @@ pub use regression::{
     MSELoss as RegressionMSELoss, PKBoostRegressor, RegressionLossType,
 };
 #[cfg(feature = "restricted")]
-pub(crate) use regression::{
-    calculate_mad, calculate_mae, calculate_r2, calculate_rmse, detect_outliers,
-    MSELoss as RegressionMSELoss, PKBoostRegressor, RegressionLossType,
-};
+pub use restricted::Mse as PKBoostRegressor;
 #[cfg(not(feature = "restricted"))]
 pub use tree::{HistSplitResult, OptimizedTreeShannon, TreeParams};
 #[cfg(feature = "restricted")]

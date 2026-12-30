@@ -1,5 +1,8 @@
 """Private diagnostic adapters. Only trusted Python pickles may be loaded."""
 import json
+import os
+from pathlib import Path
+import tempfile
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.utils.multiclass import unique_labels
@@ -34,6 +37,10 @@ class _Restricted(BaseEstimator):
         if (isinstance(weight, (bool, np.bool_)) or
                 not isinstance(weight, (int, float, np.integer, np.floating)) or weight != 1):
             raise ValueError("scale_pos_weight must be exactly one")
+        if self._binary:
+            params["scale_pos_weight"] = float(weight)
+        elif params.get("objective") != "mse":
+            raise ValueError("explicit MSE required")
         params["random_seed"] = params.pop("random_state")
         return params
 
@@ -69,8 +76,9 @@ class _Restricted(BaseEstimator):
             xv = _dense(eval_set[0], 2)
             yv = _labels(eval_set[1], classes) if self._binary else _dense(eval_set[1], 1)
         staged.fit(X, y, xv, yv, verbose)
-        decoded = json.loads(staged.to_json())
-        meta.update(_model=staged, n_features_in_=X.shape[1], n_trees_=len(decoded["trees"]))
+        meta.update(_model=staged, n_features_in_=X.shape[1],
+                    n_trees_=staged.get_n_trees(),
+                    feature_importances_=staged.get_feature_importance())
         self.__dict__.update(meta)
         return self
 
@@ -86,20 +94,67 @@ class _Restricted(BaseEstimator):
         self._native(**self._requested())
         data = self._checked().to_bytes() if hasattr(self, "_model") else None
         classes = getattr(self, "classes_", None)
-        return (1, params, data, classes)
+        state = (1, params, data, classes)
+        if data is not None:
+            type(self).__new__(type(self)).__setstate__(state)
+        return state
+
+    def save_model(self, path):
+        version, params, data, classes = self.__getstate__()
+        if data is None:
+            raise ValueError("not fitted")
+        payload = json.dumps([version, params, data.decode(),
+                              None if classes is None else classes.tolist()],
+                             allow_nan=False).encode()
+        if len(payload) > 40 * 1024**2:
+            raise ValueError("wrapper exceeds size limit")
+        with tempfile.NamedTemporaryFile(dir=Path(path).parent, delete=False) as f:
+            name = f.name
+            try:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+                f.close()
+                os.replace(name, path)
+            finally:
+                Path(name).unlink(missing_ok=True)
+
+    @classmethod
+    def load_model(cls, path):
+        def unique(pairs):
+            out = dict(pairs)
+            if len(out) != len(pairs):
+                raise ValueError("duplicate field")
+            return out
+        with open(path, "rb") as f:
+            payload = f.read(40 * 1024**2 + 1)
+        if len(payload) > 40 * 1024**2:
+            raise ValueError("wrapper exceeds size limit")
+        record = json.loads(payload, object_pairs_hook=unique)
+        if not isinstance(record, list) or len(record) != 4 or not isinstance(record[2], str):
+            raise ValueError("invalid wrapper")
+        version, params, data, classes = record
+        model = cls.__new__(cls)
+        model.__setstate__((version, params, data.encode(), classes))
+        return model
 
     def __setstate__(self, state):
-        if not isinstance(state, tuple) or len(state) != 4 or state[0] != 1:
+        if not isinstance(state, tuple) or len(state) != 4 or type(state[0]) is not int or state[0] != 1:
             raise ValueError("unsupported wrapper format")
         _, params, data, classes = state
+        if not isinstance(params, dict) or (data is not None and not isinstance(data, bytes)):
+            raise ValueError("invalid wrapper state")
         staged = type(self)(**params)
         if params.keys() != staged.get_params(deep=False).keys():
             raise ValueError("incomplete wrapper configuration")
         if data is not None:
             model = staged._native.from_bytes(data)
             doc = json.loads(model.to_json())
-            if any(doc["config"][k] != v for k, v in staged._requested().items()):
+            requested = staged._requested()
+            requested.pop("objective", None)
+            if any(doc["config"][k] != v for k, v in requested.items()):
                 raise ValueError("requested and fitted parameters disagree")
+            staged.feature_importances_ = model.get_feature_importance()
             staged._model = model
             staged.n_features_in_ = doc["width"]
             staged.n_trees_ = len(doc["trees"])
@@ -137,7 +192,7 @@ class PKBoostRegressor(RegressorMixin, _Restricted):
     _native = pkboost.PKBoostRegressor
     _binary = False
 
-    def __init__(self, auto=False, random_state=None, *, n_estimators=1000,
+    def __init__(self, auto=False, random_state=None, *, objective, n_estimators=1000,
                  learning_rate=0.05, max_depth=6, min_samples_split=100,
                  min_child_weight=1.0, reg_lambda=1.0, gamma=0.0,
                  subsample=0.8, colsample_bytree=0.8):
