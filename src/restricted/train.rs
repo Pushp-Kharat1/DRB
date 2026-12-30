@@ -248,7 +248,7 @@ pub(super) fn train<const B: bool>(
 
 #[cfg(test)]
 #[test]
-fn every_prefix(){
+fn isolated_positive_below_child_minimum() {
 use ndarray::{array,Array2};
 let x=Array2::from_shape_fn((10000,1),|(i,_)|f64::from(i==0));
 let y=x.column(0);
@@ -256,23 +256,12 @@ let v=array![[0.],[1.],[0.5]];
 let vy=array![0.,1.,0.];
 for rate in [0.05,0.25,0.5,1.]{
 let cfg=Config{learning_rate:rate,max_depth:1,n_estimators:6,min_child_weight:0.001, ..scope_tests::config()};
-let mut traces=Vec::new();
-let s=train::<true>(&cfg,x.view(),y,Some((v.view(),vy.view())),false,|raw,valid,trees|{
-let replay=|bin:i16|trees.iter().fold(-9999_f64.ln(),|f,t|f+t.predict_single(&[bin]));
-assert_eq!(raw[0],replay(1));
-assert!(raw[1..].iter().all(|&p|p==replay(0)));
-assert_eq!(valid,&[replay(0),replay(1),replay(1)]);
-traces.push((raw.to_vec(),valid.to_vec()));
-}).unwrap();
-assert_eq!(s.completed,traces.len());
-assert_eq!(traces.len(),6);
-let keep=s.trees.len();
+let s=train::<true>(&cfg,x.view(),y,Some((v.view(),vy.view())),false,|_,_,_|panic!("unexpected split")).unwrap();
+assert_eq!(s.stop,Stop::Unsplittable);
+assert_eq!(s.completed,0);
 let m=Binary{config:cfg,state:Some(s)};
 let restored=Binary::from_bytes(m.to_json().unwrap().as_bytes()).unwrap();
-for model in [m,restored]{
-assert_eq!(model.raw(x.view()).unwrap().to_vec(),traces[keep-1].0);
-assert_eq!(model.raw(v.view()).unwrap().to_vec(),traces[keep-1].1);
-}
+assert!(restored.raw(v.view()).unwrap().iter().all(|&p|p == -9999_f64.ln()));
 }
 }
 #[cfg(test)]
@@ -287,4 +276,85 @@ let old=m.to_json().unwrap();
 let err=m.fit(x.view(),array![-1.,1.].view(),None,false).unwrap_err();
 assert!(err.contains("no progress"));
 assert_eq!(m.to_json().unwrap(),old);
+}
+
+#[cfg(test)]
+#[test]
+fn historical_prefix_replay() {
+    use ndarray::{array,Array1,Array2};
+    let x=Array2::from_shape_fn((10_000,1),|(i,_)|i as f64);
+    let y=Array1::from_shape_fn(10_000,|i|f64::from(i==0));
+    let held=array![[0.],[0.5],[1.],[125.5],[9987.5],[9999.]];
+    let labels=array![1.,0.,0.,0.,0.,0.];
+    let mut hist=OptimizedHistogramBuilder::new(32);
+    hist.fit(x.view());
+    let edges=&hist.bin_edges[0];
+    let bin=|value:f64|edges.iter().position(|&e|e>=value).unwrap_or(edges.len()-1) as i16;
+    for rate in [0.05,0.25,0.5,1.] {
+        let cfg=Config{learning_rate:rate,max_depth:1,n_estimators:6,min_samples_split:4,
+            min_child_weight:0.001,random_seed:Some(42), ..scope_tests::config()};
+        let mut traces=Vec::new();
+        let s=train::<true>(&cfg,x.view(),y.view(),Some((held.view(),labels.view())),false,|raw,valid,trees|{
+            let replay=|v:f64|trees.iter().fold(-9999_f64.ln(),|f,t|f+t.predict_single(&[bin(v)]));
+            assert!(raw.iter().zip(&x).all(|(&p,&value)|p.to_bits()==replay(value).to_bits()));
+            assert!(valid.iter().zip(&held).all(|(&p,&value)|p.to_bits()==replay(value).to_bits()));
+            traces.push((raw.to_vec(),valid.to_vec()));
+        }).unwrap();
+        assert_eq!(s.completed,traces.len());
+        assert_eq!(traces.len(),6);
+        let keep=s.trees.len();
+        let m=Binary{config:cfg,state:Some(s)};
+        let restored=Binary::from_bytes(m.to_json().unwrap().as_bytes()).unwrap();
+        for model in [m,restored]{
+            assert_eq!(model.raw(x.view()).unwrap().to_vec(),traces[keep-1].0);
+            assert_eq!(model.raw(held.view()).unwrap().to_vec(),traces[keep-1].1);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn histogram_and_dispatch(){
+    use crate::{histogram_avx,histogram_scalar,optimized_data::CachedHistogram};
+    use ndarray::{Array1,Array2};
+    let x=Array2::from_shape_fn((256,1),|(i,_)|(i/2) as f64);
+    let g=Array1::from_shape_fn(256,|i|((i*37)%101) as f64/128.-0.5);
+    let h=Array1::<f64>::ones(256);
+    let y=Array1::<f64>::zeros(256);
+    let mut histogram=OptimizedHistogramBuilder::new(32);
+    histogram.fit(x.view());
+    let edges=&histogram.bin_edges[0];
+    let bins=histogram.transform_transposed_u8(x.view());
+    let build=|ids:&[usize]|CachedHistogram::build_vectorized(&bins,&y.view(),&g.view(),&h.view(),ids,0,edges.len());
+    let all:Vec<_>=(0..256).collect();
+    let parent=build(&all);
+    assert_eq!(parent.subtract(&build(&all[..91])).bins,build(&all[91..]).bins);
+    let mut scalar=vec![[0.;4];edges.len()];
+    let mut dispatched=scalar.clone();
+    for i in all{
+        let j=edges.iter().position(|&v|v>=x[[i,0]]).unwrap();
+        assert_eq!(bins.features[[0,i]] as usize,j);
+        // SAFETY: these are separate uniquely borrowed live four-double bins.
+        unsafe {
+            histogram_scalar::add_sample(&mut scalar[j],g[i],h[i],0.);
+            histogram_avx::add_sample(&mut dispatched[j],g[i],h[i],0.);
+        }
+    }
+    assert_eq!(parent.bins,scalar);
+    assert_eq!(scalar,dispatched);
+    let c=Config{n_estimators:1,max_depth:1,learning_rate:1.,reg_lambda:0.,..scope_tests::config()};
+    let mut model=Mse::new(c).unwrap();
+    model.fit(x.view(),g.view(),None,false).unwrap();
+    let m=model.fitted().unwrap();
+    let mut best=(0.,0);
+    for (j,&edge) in edges.iter().enumerate().take(edges.len()-1){
+        let count=x.iter().filter(|&&v|v<=edge).count();
+        let left=g.iter().take(count).map(|v|m.base-v).sum::<f64>();
+        let right=g.iter().skip(count).map(|v|m.base-v).sum::<f64>();
+        let score=0.5*(left.powi(2)/count as f64+right.powi(2)/(256-count) as f64);
+        if score>best.0{best=(score,j);}
+    }
+    let value:serde_json::Value=serde_json::from_str(&model.to_json().unwrap()).unwrap();
+    assert_eq!(value["trees"][0]["split_thresholds"][0],best.1);
+    assert!((m.steps[0].change+best.0).abs()<1e-12);
 }
