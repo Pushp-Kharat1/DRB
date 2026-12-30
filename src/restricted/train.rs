@@ -10,6 +10,7 @@ pub(super) enum Stop {
     RejectedStep,
     Validation,
     InsufficientCurvature,
+    EmptySample,
 }
 
 struct Selection {
@@ -117,11 +118,13 @@ pub(super) fn train<const B: bool>(
             stop = Stop::Unsplittable;
             break;
         }
-        let mut rows: Vec<_> = (0..n)
+        let rows: Vec<_> = (0..n)
             .filter(|_| c.subsample == 1. || rng.random::<f64>() < c.subsample)
             .collect();
         if rows.is_empty() {
-            rows.extend(0..n);
+            require(!trees.is_empty(), "no progress: empty row sample")?;
+            stop = Stop::EmptySample;
+            break;
         }
         if !rows.iter().any(|&i| h[i] > 0.) && c.reg_lambda == 0. {
             require(!trees.is_empty(), "no progress: insufficient curvature")?;
