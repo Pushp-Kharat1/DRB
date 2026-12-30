@@ -160,14 +160,13 @@ class _Restricted(BaseEstimator):
             raise ValueError("incomplete wrapper configuration")
         if data is not None:
             model = staged._native.from_bytes(data)
-            doc = json.loads(model.to_json())
             # Pending constructor parameters govern the next fit. Native bytes
             # carry the independently validated effective configuration.
             staged._native(**staged._requested())
             staged.feature_importances_ = model.get_feature_importance()
             staged._model = model
-            staged.n_features_in_ = doc["width"]
-            staged.n_trees_ = len(doc["trees"])
+            staged.n_features_in_ = len(staged.feature_importances_)
+            staged.n_trees_ = model.get_n_trees()
             if staged._binary:
                 labels = unique_labels(classes)
                 if len(labels) != 2 or not np.array_equal(labels, classes):
