@@ -107,6 +107,34 @@ struct State {
     trees: Vec<OptimizedTreeShannon>,
 }
 impl State {
+    // Necessary checkpoint chronology only. A final off-cadence evaluation
+    // after a pre-step stop can select a prefix but cannot change its reason.
+    fn feasible_stop<const B: bool>(&self) -> bool {
+        use train::Stop;
+        let k = self.completed;
+        let best = self.trees.len();
+        if !self.validation_used || k == 0 || best == k {
+            return self.stop != Stop::Validation;
+        }
+        let cadence = if B { 20 } else { 10 };
+        if best == 0 || best > k || (best != 1 && !best.is_multiple_of(cadence)) {
+            return false;
+        }
+        let previous = (((k - 1) / cadence) * cadence).max(1);
+        let expired = |at: usize| {
+            if B {
+                at / cadence - best / cadence + usize::from(!at.is_multiple_of(cadence)) >= 75
+            } else {
+                at - best >= 50
+            }
+        };
+        if expired(previous) {
+            return false;
+        }
+        let scheduled = k.is_multiple_of(cadence) || k == self.config.n_estimators;
+        (self.stop == Stop::Validation) == (scheduled && expired(k))
+    }
+
     fn check<const B: bool>(&self) -> Result<()> {
         self.config.validate()?;
         let h = &self.histogram;
@@ -160,7 +188,7 @@ impl State {
                 }
                 && self.completed >= self.trees.len()
                 && (self.validation_used || self.completed == self.trees.len())
-                && (self.stop != train::Stop::Validation || self.validation_used)
+                && self.feasible_stop::<B>()
                 && (self.stop != train::Stop::InsufficientCurvature || B)
                 && (self.stop != train::Stop::EmptySample || self.config.subsample < 1.)
                 && (self.completed < self.config.n_estimators
