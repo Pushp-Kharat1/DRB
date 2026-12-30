@@ -231,7 +231,7 @@
 #[cfg(not(feature = "restricted"))]
 #[path = "runtime/adaptive_parallel.rs"]
 pub mod adaptive_parallel;
-#[cfg(feature = "restricted")]
+#[cfg(all(test, feature = "restricted"))]
 #[path = "runtime/adaptive_parallel.rs"]
 mod adaptive_parallel;
 #[cfg(not(feature = "restricted"))]

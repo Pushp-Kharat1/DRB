@@ -360,6 +360,7 @@ impl OptimizedHistogramBuilder {
     }
 
     /// Batched transform for memory-constrained environments
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn transform_batched(&self, x: ArrayView2<'_, f64>, batch_size: usize) -> Array2<i16> {
         assert!(batch_size > 0, "batch_size must be greater than zero");
         let config = crate::adaptive_parallel::get_parallel_config();
