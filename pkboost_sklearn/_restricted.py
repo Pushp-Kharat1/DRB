@@ -120,7 +120,8 @@ class _Restricted(BaseEstimator):
                 Path(name).unlink(missing_ok=True)
 
     @classmethod
-    def load_model(cls, path):
+    def load_model(cls, path, classes=None, **params):
+        expected = classes
         def unique(pairs):
             out = dict(pairs)
             if len(out) != len(pairs):
@@ -133,9 +134,14 @@ class _Restricted(BaseEstimator):
         record = json.loads(payload, object_pairs_hook=unique)
         if not isinstance(record, list) or len(record) != 4 or not isinstance(record[2], str):
             raise ValueError("invalid wrapper")
-        version, params, data, classes = record
+        version, saved, data, classes = record
+        if expected is not None and not np.array_equal(expected, classes):
+            raise ValueError("label mapping differs from saved classes")
+        if not isinstance(saved, dict) or any(
+                k not in saved or saved[k] != v for k, v in params.items()):
+            raise ValueError("requested overrides differ from saved parameters")
         model = cls.__new__(cls)
-        model.__setstate__((version, params, data.encode(), classes))
+        model.__setstate__((version, saved, data.encode(), classes))
         return model
 
     def __setstate__(self, state):
@@ -182,6 +188,12 @@ class PKBoostClassifier(ClassifierMixin, _Restricted):
     def predict_proba(self, X):
         p = self._checked().predict_proba(_dense(X, 2))
         return np.column_stack((1 - p, p))
+
+    def decision_function(self, X):
+        return self.predict_proba(X)[:, 1] - 0.5
+
+    def predict_log_proba(self, X):
+        return np.log(np.clip(self.predict_proba(X), 1e-15, 1.0))
 
     def predict(self, X, threshold=0.5):
         labels = self._checked().predict(_dense(X, 2), threshold)

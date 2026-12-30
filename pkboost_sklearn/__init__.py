@@ -46,10 +46,10 @@ __author__ = "Pushp Kharat"
 
 import pkboost as _native
 if getattr(_native, "RESTRICTED_V1", False):
-    import sys as _sys
-    from . import _restricted as sklearn_interface
+    from importlib.metadata import version
+    __version__ = version("pkboost")
+    from . import sklearn_interface
     from ._restricted import PKBoostClassifier, PKBoostRegressor
-    _sys.modules[__name__ + ".sklearn_interface"] = sklearn_interface
     __all__ = ["PKBoostClassifier", "PKBoostRegressor"]
 else:
     from .sklearn_interface import (

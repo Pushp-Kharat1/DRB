@@ -32,4 +32,4 @@ Repository = "https://github.com/PushpKharat/DRB"
 
 [tool.maturin]
 features = ["pyo3/extension-module", "restricted"]
-include = ["pkboost_sklearn/__init__.py", "pkboost_sklearn/_restricted.py"]
+include = ["pkboost_sklearn/__init__.py", "pkboost_sklearn/_restricted.py", "pkboost_sklearn/sklearn_interface.py"]

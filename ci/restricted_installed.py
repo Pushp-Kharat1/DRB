@@ -53,6 +53,7 @@ reject("explicit native auto",lambda:n.PKBoostRegressor(objective="auto"))
 reject("alias weight",lambda:sk.sklearn_interface.PKBoostClassifier(scale_pos_weight=3.))
 from pkboost_sklearn.sklearn_interface import PKBoostClassifier
 assert PKBoostClassifier is C
+reject("adaptive placeholder",lambda:sk.sklearn_interface.PKBoostAdaptiveClassifier())
 for cls,opts in [(C,{}),(sk.PKBoostRegressor,dict(objective="mse"))]:
     m=cls(random_state=42,**opts,**kw)
     target=y if cls is C else x[:,0]-5
@@ -89,6 +90,8 @@ for cls,opts in [(C,{}),(sk.PKBoostRegressor,dict(objective="mse"))]:
         path=str(Path(d)/"state")
         m.save_model(path)
         np.testing.assert_array_equal(cls.load_model(path).predict(x),pred)
+        reject("restore override",lambda:cls.load_model(path, scale_pos_weight=3.))
+        reject("restore class mismatch",lambda:cls.load_model(path,classes=[1,2]))
         m._model.save(path)
         assert type(m._model).load(path).to_bytes()==before
     m.fit(x,target)
