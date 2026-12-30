@@ -98,7 +98,7 @@ pub struct PKBoostRegressor {
     pub early_stopping_rounds: usize,
     pub histogram_bins: usize,
     pub trees: Vec<OptimizedTreeShannon>,
-    pub(crate) base_score: f64,
+    base_score: f64,
     best_iteration: usize,
     best_score: f64,
     fitted: bool,

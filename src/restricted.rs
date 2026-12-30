@@ -1,10 +1,8 @@
 //! Opt-in restricted diagnostic surface. Never derive Deserialize on a live model.
 mod guard;
+mod train;
 use crate::{
     histogram_builder::{BinConvention, OptimizedHistogramBuilder},
-    loss::OptimizedShannonLoss,
-    model::OptimizedPKBoostShannon,
-    regression::PKBoostRegressor,
     tree::OptimizedTreeShannon,
 };
 use ndarray::{Array1, ArrayView1, ArrayView2};
@@ -91,6 +89,9 @@ fn pair<const B: bool>((x, y): Pair, width: usize) -> Result<()> {
 #[serde(deny_unknown_fields)]
 struct State {
     version: u32,
+    steps: Vec<guard::Applied>,
+    completed: usize,
+    stop: train::Stop,
     contract: String,
     fitted: bool,
     objective: String,
@@ -105,7 +106,7 @@ impl State {
         self.config.validate()?;
         let h = &self.histogram;
         require(
-            self.version == 1
+            self.version == 2
                 && self.fitted
                 && self.contract == contract::<B>()
                 && self.config.n_estimators.saturating_mul(self.width) <= 2_000_000
@@ -131,7 +132,32 @@ impl State {
             )?;
         }
         require(
-            !self.trees.is_empty()
+            (self.trees.len() > 0
+                || (self.completed == 0
+                    && matches!(
+                        self.stop,
+                        train::Stop::Stationary | train::Stop::Unsplittable
+                    )))
+                && self.trees.len() == self.steps.len()
+                && self.completed >= self.trees.len()
+                && self.completed <= self.config.n_estimators
+                && (self.stop != train::Stop::Limit || self.completed == self.config.n_estimators)
+                && self.trees.iter().zip(&self.steps).all(|(t, s)| {
+                    let allowed = if B { 20 } else { 0 };
+                    s.alpha > 0.
+                        && (0..=allowed)
+                            .any(|j| s.alpha == self.config.learning_rate * 0.5_f64.powi(j))
+                        && s.change.is_finite()
+                        && s.tolerance > 0.
+                        && s.change < -s.tolerance
+                        && s.complexity == self.config.gamma * t.count_total_splits() as f64
+                        && s.l2
+                            == guard::sum(
+                                t.coefficients()
+                                    .into_iter()
+                                    .map(|u| ((0.5 * self.config.reg_lambda) * u) * u),
+                            )
+                })
                 && self.trees.len() <= self.config.n_estimators
                 && self
                     .trees
@@ -197,48 +223,7 @@ impl<const B: bool> Model<B> {
             c.n_estimators * x.ncols() <= 2_000_000,
             "feature index capacity exceeded",
         )?;
-        macro_rules! train {
-            ($m:ident) => {{
-                $m.n_estimators = c.n_estimators;
-                $m.learning_rate = c.learning_rate;
-                $m.max_depth = c.max_depth;
-                $m.min_samples_split = c.min_samples_split;
-                $m.min_child_weight = c.min_child_weight;
-                $m.reg_lambda = c.reg_lambda;
-                $m.gamma = c.gamma;
-                $m.subsample = c.subsample;
-                $m.colsample_bytree = c.colsample_bytree;
-                $m.fit(x, y, validation, verbose)?;
-                (
-                    $m.base_score,
-                    $m.histogram_builder.ok_or("missing histogram")?,
-                    $m.trees,
-                )
-            }};
-        }
-        let (base, histogram, trees) = if B {
-            let mut m = OptimizedPKBoostShannon::new();
-            m.scale_pos_weight = c.scale_pos_weight;
-            m.random_seed = c.random_seed;
-            train!(m)
-        } else {
-            let mut m = PKBoostRegressor::new();
-            if let Some(seed) = c.random_seed {
-                m.random_seed = seed;
-            }
-            train!(m)
-        };
-        let state = State {
-            version: 1,
-            contract: contract::<B>().into(),
-            fitted: true,
-            objective: if B { "binary" } else { "mse" }.into(),
-            config: c.clone(),
-            width: x.ncols(),
-            base,
-            histogram,
-            trees,
-        };
+        let state = train::train::<B>(c, x, y, validation, verbose, |_, _, _| {})?;
         state.check::<B>()?;
         self.state = Some(state);
         Ok(())
@@ -246,35 +231,31 @@ impl<const B: bool> Model<B> {
     fn fitted(&self) -> Result<&State> {
         self.state.as_ref().ok_or_else(|| "not fitted".into())
     }
-    fn response(&self, x: ArrayView2<f64>) -> Result<Array1<f64>> {
+    pub fn raw(&self, x: ArrayView2<f64>) -> Result<Array1<f64>> {
         let s = self.fitted()?;
         matrix(x, s.width)?;
         let bins = s.histogram.transform_transposed_u8(x);
         let mut values = vec![s.base; x.nrows()];
         for t in &s.trees {
             for (i, v) in values.iter_mut().enumerate() {
-                *v += self.config.learning_rate * t.predict_from_transposed(&bins, i);
+                *v += t.predict_from_transposed(&bins, i);
             }
         }
         require(values.iter().all(|v| v.is_finite()), "nonfinite prediction")?;
-        Ok(Array1::from(if B {
-            OptimizedShannonLoss::new().sigmoid(&values)
-        } else {
-            values
-        }))
+        Ok(Array1::from(values))
     }
 }
 impl Binary {
     pub fn predict_proba(&self, x: ArrayView2<f64>) -> Result<Array1<f64>> {
-        self.response(x)
+        Ok(self.raw(x)?.mapv(guard::sigmoid))
     }
     pub fn predict(&self, x: ArrayView2<f64>) -> Result<Array1<i32>> {
-        Ok(self.response(x)?.mapv(|p| i32::from(p >= 0.5)))
+        Ok(self.predict_proba(x)?.mapv(|p| i32::from(p >= 0.5)))
     }
 }
 impl Mse {
     pub fn predict(&self, x: ArrayView2<f64>) -> Result<Array1<f64>> {
-        self.response(x)
+        self.raw(x)
     }
 }
 
@@ -337,9 +318,9 @@ mod scope_tests {
 // Private diagnostic schema. A future change to training semantics requires a new version.
 fn contract<const B: bool>() -> &'static str {
     if B {
-        "d6-unit-positional-clipped-training-additive-sigmoid"
+        "v2-unit-positional-armijo-raw-sigmoid"
     } else {
-        "d6-unit-positional-mse-additive-identity"
+        "v2-unit-positional-mse-quadratic-identity"
     }
 }
 const MAX_BYTES: usize = 32 * 1024 * 1024;

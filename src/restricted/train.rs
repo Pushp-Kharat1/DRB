@@ -1,0 +1,247 @@
+use super::*;
+use crate::{metrics::AUCCalculator, tree::TreeParams};
+use rand::{rngs::StdRng, seq::SliceRandom, RngExt, SeedableRng};
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub(super) enum Stop {
+    Limit,
+    Stationary,
+    Unsplittable,
+    RejectedStep,
+    Validation,
+    InsufficientCurvature,
+}
+
+struct Selection {
+    auc: AUCCalculator,
+    recent: Vec<f64>,
+    best: Option<(f64, usize)>,
+    stale: usize,
+    last: usize,
+}
+impl Selection {
+    fn evaluate<const B: bool>(&mut self, k: usize, raw: &[f64], y: &[f64]) -> Result<bool> {
+        self.last = k;
+        let score = if B {
+            self.auc
+                .prepare(&raw.iter().copied().map(guard::sigmoid).collect::<Vec<_>>());
+            if self.recent.len() == 3 {
+                self.recent.remove(0);
+            }
+            self.recent.push(self.auc.pr_auc(y));
+            self.recent.iter().sum::<f64>() / self.recent.len() as f64
+        } else {
+            -(guard::sum(raw.iter().zip(y).map(|(f, y)| (f - y).powi(2))) / raw.len() as f64).sqrt()
+        };
+        require(score.is_finite(), "nonfinite validation score")?;
+        if self
+            .best
+            .is_none_or(|(best, _)| score > best + if B { 1e-5 } else { 0. })
+        {
+            self.best = Some((score, k));
+            self.stale = 0;
+        } else {
+            self.stale += 1;
+        }
+        Ok(if B {
+            self.stale >= 75
+        } else {
+            k - self.best.ok_or("missing checkpoint")?.1 >= 50
+        })
+    }
+}
+
+pub(super) fn train<const B: bool>(
+    c: &Config,
+    x: ArrayView2<f64>,
+    targets: ArrayView1<f64>,
+    validation: Option<Pair>,
+    verbose: bool,
+    mut observe: impl FnMut(&[f64], &[f64], &[OptimizedTreeShannon]),
+) -> Result<State> {
+    let y = targets.as_slice().ok_or("target layout")?;
+    let n = y.len();
+    let base = if B {
+        let positives = y.iter().filter(|&&z| z == 1.).count();
+        (positives as f64).ln() - ((n - positives) as f64).ln()
+    } else {
+        guard::mean(y)?
+    };
+    let mut histogram = OptimizedHistogramBuilder::new(32);
+    histogram.fit(x);
+    let bins = histogram.transform_transposed_u8(x);
+    let held = validation.map(|(a, b)| (histogram.transform_transposed_u8(a), b.to_vec()));
+    let mut valid = vec![base; held.as_ref().map_or(0, |(_, y)| y.len())];
+    let mut raw = vec![base; n];
+    let mut rng = match c.random_seed {
+        Some(seed) => StdRng::seed_from_u64(seed),
+        None if B => rand::make_rng::<StdRng>(),
+        None => StdRng::seed_from_u64(42),
+    };
+    let mut selection = Selection {
+        auc: AUCCalculator::new(),
+        recent: vec![],
+        best: None,
+        stale: 0,
+        last: 0,
+    };
+    let mut trees = Vec::new();
+    let mut steps = Vec::new();
+    let mut stop = Stop::Limit;
+    let zeros = if B { vec![] } else { vec![0.; n] };
+    for k in 1..=c.n_estimators {
+        let (g, h): (Vec<_>, Vec<_>) = raw
+            .iter()
+            .zip(y)
+            .map(|(&f, &z)| {
+                if B {
+                    guard::derivatives(f, z)
+                } else {
+                    (f - z, 1.)
+                }
+            })
+            .unzip();
+        // Bound all in-bin gradient sums and their squares before using legacy histograms.
+        let cap = f64::MAX.sqrt() / (2. * n as f64);
+        require(
+            g.iter().all(|z| z.abs() <= cap),
+            "gradient magnitude exceeds representable split arithmetic",
+        )?;
+        if g.iter().all(|&z| z == 0.) {
+            stop = Stop::Stationary;
+            break;
+        }
+        let mut rows: Vec<_> = (0..n)
+            .filter(|_| c.subsample == 1. || rng.random::<f64>() < c.subsample)
+            .collect();
+        if rows.is_empty() {
+            rows.extend(0..n);
+        }
+        if !rows.iter().any(|&i| h[i] > 0.) && c.reg_lambda == 0. {
+            require(!trees.is_empty(), "no progress: insufficient curvature")?;
+            stop = Stop::InsufficientCurvature;
+            break;
+        }
+        let mut features: Vec<_> = (0..x.ncols()).collect();
+        let count = ((c.colsample_bytree * x.ncols() as f64) as usize).max(1);
+        if count < features.len() {
+            features.shuffle(&mut rng);
+            features.truncate(count);
+            features.sort_unstable();
+        }
+        let params = TreeParams {
+            release: true,
+            min_samples_split: c.min_samples_split,
+            min_child_weight: c.min_child_weight,
+            reg_lambda: c.reg_lambda,
+            gamma: c.gamma,
+            mi_weight: if B { 0.3 } else { 0. },
+            n_bins_per_feature: features
+                .iter()
+                .map(|&j| histogram.n_bins_per_feature[j])
+                .collect(),
+            feature_elimination_threshold: 0.01,
+        };
+        let mut tree = OptimizedTreeShannon::new(c.max_depth);
+        tree.fit_optimized(
+            &bins,
+            if B { y } else { &zeros },
+            &g,
+            &h,
+            &rows,
+            &features,
+            &params,
+        );
+        require(
+            tree.validate_release(c.max_depth, &histogram.n_bins_per_feature),
+            "invalid proposed tree or insufficient leaf curvature",
+        )?;
+        let leaves = tree.coefficients();
+        let direction: Vec<_> = (0..n)
+            .map(|i| tree.predict_from_transposed(&bins, i))
+            .collect();
+        let proposal = guard::Proposal {
+            c,
+            y,
+            raw: &raw,
+            direction: &direction,
+            leaves: &leaves,
+        };
+        let accepted = if B {
+            proposal.binary()?
+        } else {
+            proposal.mse()?
+        };
+        let Some(step) = accepted else {
+            if leaves.len() == 1 && rows.len() == n {
+                stop = Stop::Unsplittable;
+            } else {
+                require(
+                    !trees.is_empty(),
+                    "no progress: first proposed step rejected",
+                )?;
+                stop = Stop::RejectedStep;
+            }
+            break;
+        };
+        if verbose {
+            println!(
+                "tree {k}, applied alpha {}, objective change {}",
+                step.alpha, step.change
+            );
+        }
+        tree.scale_leaf_values(step.alpha);
+        for (v, u) in raw.iter_mut().zip(direction) {
+            *v += step.alpha * u;
+        }
+        require(
+            raw.iter().all(|v| v.is_finite()),
+            "nonfinite training margin",
+        )?;
+        if let Some((data, _)) = &held {
+            for (i, v) in valid.iter_mut().enumerate() {
+                *v += tree.predict_from_transposed(data, i);
+            }
+            require(
+                valid.iter().all(|v| v.is_finite()),
+                "nonfinite validation margin",
+            )?;
+        }
+        trees.push(tree);
+        steps.push(step);
+        observe(&raw, &valid, &trees);
+        if let Some((_, labels)) = &held {
+            let cadence = if B { 20 } else { 10 };
+            if (k == 1 || k % cadence == 0 || k == c.n_estimators)
+                && selection.evaluate::<B>(k, &valid, labels)?
+            {
+                stop = Stop::Validation;
+                break;
+            }
+        }
+    }
+    let completed = trees.len();
+    if let Some((_, labels)) = &held {
+        if completed > selection.last {
+            selection.evaluate::<B>(completed, &valid, labels)?;
+        }
+        if let Some((_, k)) = selection.best {
+            trees.truncate(k);
+            steps.truncate(k);
+        }
+    }
+    Ok(State {
+        version: 2,
+        contract: contract::<B>().into(),
+        fitted: true,
+        objective: if B { "binary" } else { "mse" }.into(),
+        config: c.clone(),
+        width: x.ncols(),
+        base,
+        histogram,
+        trees,
+        steps,
+        completed,
+        stop,
+    })
+}

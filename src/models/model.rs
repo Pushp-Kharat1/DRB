@@ -290,7 +290,7 @@ pub struct OptimizedPKBoostShannon {
     pub mi_weight: f64,        // weight for mutual information (entropy) term
     pub scale_pos_weight: f64, // upweight minority class
     pub trees: Vec<OptimizedTreeShannon>,
-    pub(crate) base_score: f64,
+    base_score: f64,
     best_iteration: usize,
     #[serde(
         default = "default_best_score",

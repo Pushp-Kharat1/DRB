@@ -1343,3 +1343,11 @@ fn newton_before_entropy() {
     p.mi_weight = 0.;
     assert!((gain(&p) - 0.1).abs() < 1e-12);
 }
+
+#[cfg(feature = "restricted")]
+impl OptimizedTreeShannon {
+    pub(crate) fn coefficients(&self) -> Vec<f64> {
+        self.node_types.iter().zip(&self.leaf_values)
+            .filter_map(|(&kind,&value)| (kind==1).then_some(value)).collect()
+    }
+}
