@@ -1,7 +1,11 @@
+#[cfg(not(feature = "restricted"))]
 use ndarray::{Array1, Array2};
+#[cfg(not(feature = "restricted"))]
 use pkboost::PKBoostBuilder;
+#[cfg(not(feature = "restricted"))]
 use std::time::Instant;
 
+#[cfg(not(feature = "restricted"))]
 struct BenchmarkResult {
     n_samples: usize,
     n_features: usize,
@@ -14,6 +18,7 @@ struct BenchmarkResult {
     predict_duration_secs: f64,
 }
 
+#[cfg(not(feature = "restricted"))]
 fn generate_dataset(n_samples: usize, n_features: usize) -> (Array2<f64>, Array1<f64>) {
     println!(
         "Generating synthetic data: {} rows x {} features...",
@@ -56,6 +61,7 @@ fn generate_dataset(n_samples: usize, n_features: usize) -> (Array2<f64>, Array1
     (x, y)
 }
 
+#[cfg(not(feature = "restricted"))]
 fn run_single_benchmark(
     n_samples: usize,
     n_features: usize,
@@ -137,6 +143,7 @@ fn run_single_benchmark(
     }
 }
 
+#[cfg(not(feature = "restricted"))]
 fn main() {
     println!("PKBoost native Rust benchmark");
 
@@ -188,4 +195,11 @@ fn main() {
     } else {
         println!("Observed time scaling exceeded 5.5x: {:.2}x.", ratio);
     }
+}
+
+// The legacy harness depends on the deferred builder and profiler.
+#[cfg(feature = "restricted")]
+fn main() -> std::process::ExitCode {
+    eprintln!("Legacy profiling benchmark unavailable in the restricted diagnostic");
+    std::process::ExitCode::FAILURE
 }
