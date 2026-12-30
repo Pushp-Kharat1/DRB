@@ -21,6 +21,7 @@ if sys.argv[2:] == ["--restricted"]:
         "restricted::train::histogram_and_dispatch",
         "restricted::train::full_row_rejection",
         "restricted::guard::armijo",
+        "restricted::guard::exact_mean_extremes",
         "restricted::guard::quadratic",
         "restricted::scope_tests::unit_and_capacity",
     ]
