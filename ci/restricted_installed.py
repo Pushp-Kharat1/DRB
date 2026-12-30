@@ -80,7 +80,7 @@ for cls,opts in [(C,{}),(sk.PKBoostRegressor,dict(objective="mse"))]:
     reject("unpaired",lambda:m._model.fit(x,target,x))
     reject("native sample",lambda:m._model.fit(x,target,sample_weight=y))
     reject("unversioned",lambda:m._model.restore(b'{}'))
-    for key,value in [("version",1),("version",3),("width",3),("fitted",False),("extra",1),("objective","auto")]:
+    for key,value in [("version",1),("version",2),("version",4),("best_iteration",100000),("best_score",42.),("width",3),("fitted",False),("extra",1),("objective","auto")]:
         doc=json.loads(before)
         doc[key]=value
         reject(key,lambda:m._model.restore(json.dumps(doc).encode()))

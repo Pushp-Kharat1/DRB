@@ -92,6 +92,10 @@ struct State {
     steps: Vec<guard::Applied>,
     completed: usize,
     validation_used: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    best_iteration: Option<usize>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    best_score: Option<f64>,
     stop: train::Stop,
     contract: String,
     fitted: bool,
@@ -107,7 +111,7 @@ impl State {
         self.config.validate()?;
         let h = &self.histogram;
         require(
-            self.version == 2
+            self.version == 3
                 && self.fitted
                 && self.contract == contract::<B>()
                 && self.config.n_estimators.saturating_mul(self.width) <= 2_000_000
@@ -140,6 +144,12 @@ impl State {
                         train::Stop::Stationary | train::Stop::Unsplittable
                     )))
                 && self.trees.len() == self.steps.len()
+                && self.best_iteration == self.trees.len().checked_sub(1)
+                && match self.best_score {
+                    Some(score) => self.validation_used && !self.trees.is_empty()
+                        && score.is_finite() && (if B { (0.0..=1.0 + 1e-12).contains(&score) } else { score >= 0.0 }),
+                    None => !self.validation_used || self.trees.is_empty(),
+                }
                 && self.completed >= self.trees.len()
                 && (self.validation_used || self.completed == self.trees.len())
                 && (self.stop != train::Stop::Validation || self.validation_used)

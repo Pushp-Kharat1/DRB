@@ -237,7 +237,10 @@ pub(super) fn train<const B: bool>(
         }
     }
     Ok(State {
-        version: 2,
+        version: 3,
+        best_iteration: trees.len().checked_sub(1),
+        // Score is smoothed AP for binary and positive RMSE for MSE.
+        best_score: selection.best.map(|(score, _)| if B {score} else {-score}),
         contract: contract::<B>().into(),
         fitted: true,
         objective: if B { "binary" } else { "mse" }.into(),
