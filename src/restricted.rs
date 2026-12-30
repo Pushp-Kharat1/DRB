@@ -138,6 +138,47 @@ impl State {
         (self.stop == Stop::Validation) == (scheduled && expired(k))
     }
 
+    // Only draw conclusions that follow from the retained prefix. A validation
+    // rollback can discard every tree after best, including the terminal update.
+    fn feasible_history<const B: bool>(&self) -> bool {
+        use train::Stop;
+        let rows = 16_000_000 / self.width;
+        if self.completed > 0
+            && (rows < self.config.min_samples_split
+                || self.histogram.n_bins_per_feature.iter().all(|&n| n == 1))
+        {
+            return false;
+        }
+        if self.stop == Stop::InsufficientCurvature && (!B || self.config.reg_lambda != 0.) {
+            return false;
+        }
+        if !B {
+            return true;
+        }
+        // Unit weighting and both labels imply a finite log-count ratio.
+        if self.base.abs() > ((rows - 1) as f64).ln() {
+            return false;
+        }
+        if self.completed != self.trees.len()
+            || !matches!(self.stop, Stop::Stationary | Stop::InsufficientCurvature)
+        {
+            return true;
+        }
+        // Bound every possible raw path, without assuming the identities of
+        // sampled rows. Underflow is necessary for either binary zero condition.
+        let (mut low, mut high) = (self.base, self.base);
+        for tree in &self.trees {
+            let values = tree.coefficients();
+            low += values.iter().copied().fold(f64::INFINITY, f64::min);
+            high += values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        }
+        if self.stop == Stop::Stationary {
+            guard::derivatives(low, 0.).0 == 0. && guard::derivatives(high, 1.).0 == 0.
+        } else {
+            guard::derivatives(low, 0.).1 == 0. || guard::derivatives(high, 1.).1 == 0.
+        }
+    }
+
     fn check<const B: bool>(&self) -> Result<()> {
         self.config.validate()?;
         let h = &self.histogram;
@@ -182,7 +223,15 @@ impl State {
                             && !self.trees.is_empty()
                             && score.is_finite()
                             && (if B {
-                                (0.0..=1.0 + 1e-12).contains(&score)
+                                // Each positive recall increment has precision >= 1/N.
+                                // Allow a factor of two for summation roundoff.
+                                let floor = 0.5 / ((16_000_000 / self.width) as f64);
+                                let improvement = if self.trees.len() > 1 {
+                                    train::AP_IMPROVEMENT
+                                } else {
+                                    0.
+                                };
+                                score >= floor + improvement && score <= 1.0 + 1e-12
                             } else {
                                 score >= 0.0
                             })
@@ -192,7 +241,6 @@ impl State {
                 && self.completed >= self.trees.len()
                 && (self.validation_used || self.completed == self.trees.len())
                 && self.feasible_stop::<B>()
-                && (self.stop != train::Stop::InsufficientCurvature || B)
                 && (self.stop != train::Stop::EmptySample || self.config.subsample < 1.)
                 && (self.completed < self.config.n_estimators
                     || matches!(self.stop, train::Stop::Limit | train::Stop::Validation))
@@ -204,7 +252,9 @@ impl State {
                         && (0..=allowed)
                             .any(|j| s.alpha == self.config.learning_rate * 0.5_f64.powi(j))
                         && s.change.is_finite()
-                        && s.tolerance > 0.
+                        && s.tolerance >= 64. * f64::EPSILON
+                        && s.l2.is_finite()
+                        && s.complexity.is_finite()
                         && s.change < -s.tolerance
                         && s.complexity == self.config.gamma * t.count_total_splits() as f64
                         && s.l2
@@ -220,8 +270,13 @@ impl State {
                         == ((self.config.colsample_bytree * self.width as f64) as usize).max(1)
                         && t.feature_indices.windows(2).all(|pair| pair[0] < pair[1])
                         && t.validate_release(self.config.max_depth, &h.n_bins_per_feature)
+                        && t.coefficients().iter().any(|&v| v != 0.)
                 }),
             "invalid fitted tree",
+        )?;
+        require(
+            self.feasible_history::<B>(),
+            "inconsistent fitted training history",
         )
     }
 }

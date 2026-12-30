@@ -20,6 +20,7 @@ struct Selection {
     stale: usize,
     last: usize,
 }
+pub(super) const AP_IMPROVEMENT: f64 = 1e-5;
 impl Selection {
     fn evaluate<const B: bool>(&mut self, k: usize, raw: &[f64], y: &[f64]) -> Result<bool> {
         self.last = k;
@@ -37,7 +38,7 @@ impl Selection {
         require(score.is_finite(), "nonfinite validation score")?;
         if self
             .best
-            .is_none_or(|(best, _)| score > best + if B { 1e-5 } else { 0. })
+            .is_none_or(|(best, _)| score > best + if B { AP_IMPROVEMENT } else { 0. })
         {
             self.best = Some((score, k));
             self.stale = 0;
