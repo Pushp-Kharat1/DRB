@@ -222,17 +222,20 @@ impl AdaptiveRegressor {
         let n_samples = x.nrows();
         let y_slice = y.as_slice().ok_or("y must be contiguous")?;
 
+        if y_slice.len() != n_samples {
+            return Err("target row count differs from input".into());
+        }
         self.observations_count += n_samples;
         self.iterations_since_metamorphosis += n_samples;
 
         // Maintain buffer
-        for i in 0..n_samples {
+        for (i, &target) in y_slice.iter().enumerate() {
             if self.recent_x.len() >= self.buffer_size {
                 self.recent_x.pop_front();
                 self.recent_y.pop_front();
             }
             self.recent_x.push_back(x.row(i).to_vec());
-            self.recent_y.push_back(y_slice[i]);
+            self.recent_y.push_back(target);
         }
 
         let preds = self.primary.predict(x)?;

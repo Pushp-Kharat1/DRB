@@ -70,7 +70,7 @@ impl DriftAnalyzer {
         };
 
         let n_features = recent_x.front().map(|r| r.len()).unwrap_or(0);
-        for feat_idx in 0..n_features {
+        for (feat_idx, volatility) in self.feature_volatility[..n_features].iter_mut().enumerate() {
             let mut vals: Vec<f64> = recent_x
                 .iter()
                 .filter_map(|row| row.get(feat_idx).copied().filter(|v| !v.is_nan()))
@@ -82,7 +82,7 @@ impl DriftAnalyzer {
             let median = vals[vals.len() / 2];
             let variance: f64 =
                 vals.iter().map(|v| (v - median).powi(2)).sum::<f64>() / vals.len() as f64;
-            self.feature_volatility[feat_idx] = variance.sqrt();
+            *volatility = variance.sqrt();
         }
     }
 
@@ -290,18 +290,21 @@ impl AdversarialLivingBooster {
         let y_slice = y.as_slice().ok_or("y must be contiguous")?;
         let n_samples = x.nrows();
 
+        if y_slice.len() != n_samples {
+            return Err("target row count differs from input".into());
+        }
         self.observations_count += n_samples;
         self.iterations_since_metamorphosis += n_samples;
 
         // maintain rolling buffer of recent samples
-        for i in 0..n_samples {
+        for (i, &target) in y_slice.iter().enumerate() {
             if self.recent_x.len() >= self.buffer_size {
                 self.recent_x.pop_front();
                 self.recent_y.pop_front();
             }
             let row: Vec<f64> = x.row(i).to_vec();
             self.recent_x.push_back(row);
-            self.recent_y.push_back(y_slice[i]);
+            self.recent_y.push_back(target);
         }
 
         let primary_preds = self.primary.predict_proba(x)?;
