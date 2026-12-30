@@ -146,8 +146,16 @@ impl State {
                 && self.trees.len() == self.steps.len()
                 && self.best_iteration == self.trees.len().checked_sub(1)
                 && match self.best_score {
-                    Some(score) => self.validation_used && !self.trees.is_empty()
-                        && score.is_finite() && (if B { (0.0..=1.0 + 1e-12).contains(&score) } else { score >= 0.0 }),
+                    Some(score) => {
+                        self.validation_used
+                            && !self.trees.is_empty()
+                            && score.is_finite()
+                            && (if B {
+                                (0.0..=1.0 + 1e-12).contains(&score)
+                            } else {
+                                score >= 0.0
+                            })
+                    }
                     None => !self.validation_used || self.trees.is_empty(),
                 }
                 && self.completed >= self.trees.len()
