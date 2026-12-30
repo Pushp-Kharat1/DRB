@@ -433,6 +433,15 @@ fn histogram_and_dispatch() {
     }
     assert_eq!(parent.bins, scalar);
     assert_eq!(scalar, dispatched);
+    for (left, right) in scalar.iter_mut().zip(&mut dispatched) {
+        let delta = [-0.25, 1.5, 0.125, 2.0];
+        // SAFETY: both buffers own distinct live bins and delta is separate.
+        unsafe {
+            histogram_scalar::add_stat(left, &delta);
+            histogram_avx::add_stat(right, &delta);
+        }
+        assert_eq!(left.map(f64::to_bits), right.map(f64::to_bits));
+    }
     let c = Config {
         n_estimators: 1,
         max_depth: 1,
