@@ -738,7 +738,11 @@ fn process_split_task(
             .fold((0.0, 0.0, 0.0, 0.0), |(g, h, y, n), b| {
                 (g + b[0], h + b[1], y + b[2], n + b[3])
             });
-        let parent_entropy = calculate_shannon_entropy(n_total - y_total, y_total);
+        let parent_entropy = if params.mi_weight == 0.0 {
+            0.0
+        } else {
+            calculate_shannon_entropy(n_total - y_total, y_total)
+        };
         PrecomputedSums {
             g_total,
             h_total,

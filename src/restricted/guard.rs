@@ -131,3 +131,64 @@ fn armijo() {
     assert!(derivatives(40., 1.).0 < 0.);
     assert_eq!(derivatives(750., 1.), (-0., 0.));
 }
+
+pub(super) fn mean(y: &[f64]) -> Result<f64> {
+    // Center first to preserve dyadic translations, scale when differences overflow.
+    let offset = y[0];
+    let n = y.len() as f64;
+    let v = offset + sum(y.iter().map(|&z| (z - offset) / n));
+    if v.is_finite() {
+        return Ok(v);
+    }
+    let scale = y.iter().map(|v| v.abs()).fold(0., f64::max);
+    let scaled = scale * (sum(y.iter().map(|v| v / scale)) / n);
+    require(scaled.is_finite(), "unrepresentable MSE intercept")?;
+    Ok(scaled)
+}
+
+impl Proposal<'_> {
+    pub(super) fn mse(&self) -> Result<Option<Applied>> {
+        let a = self.c.learning_rate;
+        let rows = || self.raw.iter().zip(self.y).zip(self.direction);
+        let mass = sum(rows().map(|((&f, &y), _)| (0.5 * (f - y)) * (f - y)));
+        let delta = sum(rows().map(|((&f, &y), &v)| {
+            let u = (f + a * v) - f;
+            u * ((f - y) + 0.5 * u)
+        }));
+        let step = self.cost(a, delta, mass);
+        require(
+            step.change.is_finite() && step.tolerance.is_finite(),
+            "nonfinite quadratic cost",
+        )?;
+        Ok((step.change < -step.tolerance).then_some(step))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn quadratic() {
+    let mut c = Config {
+        learning_rate: 0.1,
+        gamma: 0.5,
+        reg_lambda: 0.,
+        ..scope_tests::config()
+    };
+    let y = [-1., 1.];
+    let test = |c: &Config, v: &[f64], leaves: &[f64]| {
+        Proposal {
+            c,
+            y: &y,
+            raw: &[0., 0.],
+            direction: v,
+            leaves,
+        }
+        .mse()
+        .unwrap()
+    };
+    assert!(test(&c, &y, &y).is_none());
+    c.gamma = 0.;
+    assert!((test(&c, &y, &y).unwrap().change + 0.19).abs() < 1e-15);
+    c.learning_rate = 1.;
+    assert!(test(&c, &[1., 1.], &[1.]).is_none());
+    assert_eq!(mean(&[f64::MAX, -f64::MAX]).unwrap(), 0.);
+}
