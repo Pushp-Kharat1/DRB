@@ -133,17 +133,57 @@ fn armijo() {
 }
 
 pub(super) fn mean(y: &[f64]) -> Result<f64> {
-    // Center first to preserve dyadic translations, scale when differences overflow.
-    let offset = y[0];
-    let n = y.len() as f64;
-    let v = offset + sum(y.iter().map(|&z| (z - offset) / n));
-    if v.is_finite() {
-        return Ok(v);
+    // Exact signed sum in units of 2^-1074. Each bucket receives fewer
+    // than 2^24 terms of less than 2^84. 68 limbs cover 2098+24 bits.
+    require(
+        !y.is_empty() && y.len() <= 16_000_000,
+        "invalid mean length",
+    )?;
+    const R: i128 = 1 << 32;
+    let mut limbs = [0i128; 68];
+    for &v in y {
+        require(v.is_finite(), "nonfinite target")?;
+        let bits = v.to_bits();
+        let e = ((bits >> 52) & 2047) as usize;
+        let mantissa = (bits & ((1 << 52) - 1)) | (u64::from(e != 0) << 52);
+        let shift = e.saturating_sub(1);
+        let term = i128::from(mantissa) << (shift % 32);
+        limbs[shift / 32] += if v < 0. { -term } else { term };
     }
-    let scale = y.iter().map(|v| v.abs()).fold(0., f64::max);
-    let scaled = scale * (sum(y.iter().map(|v| v / scale)) / n);
-    require(scaled.is_finite(), "unrepresentable MSE intercept")?;
-    Ok(scaled)
+    for i in 0..67 {
+        limbs[i + 1] += limbs[i] >> 32;
+        limbs[i] &= R - 1;
+    }
+    let negative = limbs[67] < 0;
+    if negative {
+        let mut carry = 0;
+        for x in &mut limbs {
+            let t = carry - *x;
+            *x = t & (R - 1);
+            carry = t >> 32;
+        }
+    }
+    let n = y.len() as i128;
+    let mut rem = 0;
+    for x in limbs.iter_mut().rev() {
+        let t = rem * R + *x;
+        *x = t / n;
+        rem = t % n;
+    }
+    // Long division retained the remainder. Round once, ties to even,
+    // including subnormal results and carries into the next exponent.
+    let bit = |i: usize| ((limbs[i / 32] >> (i % 32)) & 1) as u64;
+    let top = (0..2176).rev().find(|&i| bit(i) != 0).unwrap_or(0usize);
+    let shift = top.saturating_sub(52);
+    let sig = (shift..=top).rev().fold(0u64, |a, i| (a << 1) | bit(i));
+    let up = if shift == 0 {
+        2 * rem > n || (2 * rem == n && sig & 1 != 0)
+    } else {
+        bit(shift - 1) != 0 && (sig & 1 != 0 || rem != 0 || (0..shift - 1).any(|i| bit(i) != 0))
+    };
+    Ok(f64::from_bits(
+        (u64::from(negative) << 63) + ((shift as u64) << 52) + sig + u64::from(up),
+    ))
 }
 
 impl Proposal<'_> {
