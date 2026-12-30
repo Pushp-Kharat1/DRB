@@ -460,3 +460,7 @@ compile_error!("restricted builds require the standard kernels and bin conventio
 mod restricted;
 #[cfg(feature = "restricted")]
 pub use restricted::{Config, Binary, Mse};
+
+#[cfg(feature = "restricted")]
+#[path = "bindings/restricted.rs"]
+mod restricted_python;

@@ -31,5 +31,5 @@ Homepage = "https://github.com/PushpKharat/DRB"
 Repository = "https://github.com/PushpKharat/DRB"
 
 [tool.maturin]
-features = ["pyo3/extension-module"]
-include = ["pkboost_sklearn/**/*.py"]
+features = ["pyo3/extension-module", "restricted"]
+include = ["pkboost_sklearn/__init__.py", "pkboost_sklearn/_restricted.py"]

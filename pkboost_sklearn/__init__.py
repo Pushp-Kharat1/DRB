@@ -44,20 +44,28 @@ Adaptive Learning (streaming):
 __version__ = "2.2.0"
 __author__ = "Pushp Kharat"
 
-from .sklearn_interface import (
-    PKBoostClassifier,
-    PKBoostRegressor,
-    PKBoostAdaptiveClassifier
-)
-from .multiclass import PKBoostMultiClass
+import pkboost as _native
+if getattr(_native, "RESTRICTED_V1", False):
+    import sys as _sys
+    from . import _restricted as sklearn_interface
+    from ._restricted import PKBoostClassifier, PKBoostRegressor
+    _sys.modules[__name__ + ".sklearn_interface"] = sklearn_interface
+    __all__ = ["PKBoostClassifier", "PKBoostRegressor"]
+else:
+    from .sklearn_interface import (
+        PKBoostClassifier,
+        PKBoostRegressor,
+        PKBoostAdaptiveClassifier
+    )
+    from .multiclass import PKBoostMultiClass
 
-__all__ = [
-    'PKBoostClassifier',
-    'PKBoostRegressor',
-    'PKBoostAdaptiveClassifier',
-    'PKBoostMultiClass',
-    '__version__',
-]
+    __all__ = [
+        'PKBoostClassifier',
+        'PKBoostRegressor',
+        'PKBoostAdaptiveClassifier',
+        'PKBoostMultiClass',
+        '__version__',
+    ]
 
 
 def get_config():
