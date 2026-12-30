@@ -567,6 +567,8 @@ impl AdaptiveRegressor {
                 .map(|&i| hb.n_bins_per_feature[i])
                 .collect(),
             feature_elimination_threshold: 0.01,
+            #[cfg(feature = "restricted")]
+            release: false,
         };
 
         let ensemble_lr = self.primary.learning_rate;

@@ -558,6 +558,9 @@ pub struct TreeParams {
     pub mi_weight: f64,
     pub n_bins_per_feature: Vec<usize>,
     pub feature_elimination_threshold: f64,
+    #[cfg(feature = "restricted")]
+    #[serde(skip)]
+    pub(crate) release: bool,
 }
 
 impl Default for TreeParams {
@@ -570,6 +573,8 @@ impl Default for TreeParams {
             mi_weight: 0.3,
             n_bins_per_feature: Vec::new(),
             feature_elimination_threshold: 0.01,
+            #[cfg(feature = "restricted")]
+            release: false,
         }
     }
 }
@@ -1098,10 +1103,20 @@ fn find_best_split_cached_optimized(
             continue;
         }
 
+        #[cfg(feature = "restricted")]
+        if params.release && (hl + reg_lambda <= 0.0 || hr + reg_lambda <= 0.0 || hr < 0.0) {
+            continue;
+        }
         let left_score = gl * gl / (hl + reg_lambda);
         let right_score = gr * gr / (hr + reg_lambda);
         let newton_gain = 0.5 * (left_score + right_score - parent_score) - gamma;
 
+        // Entropy ranks Newton-eligible candidates only. Keep the historical
+        // per-feature scan, strict tie rule and final combined threshold.
+        #[cfg(feature = "restricted")]
+        if params.release && (!newton_gain.is_finite() || newton_gain <= 0.0) {
+            continue;
+        }
         let combined_gain = if use_entropy && newton_gain > best_split.best_gain * 0.9 {
             let left_entropy = calculate_shannon_entropy(n_left - y_left, y_left);
             let right_entropy = calculate_shannon_entropy(
@@ -1305,4 +1320,22 @@ impl OptimizedTreeShannon {
                     && self.right_children[i] == 0))
         })
     }
+}
+
+#[cfg(all(test, feature = "restricted"))]
+#[test]
+fn newton_before_entropy() {
+    let hist = CachedHistogram { bins: vec![[0.5, 0.25, 0., 1.], [-0.5, 0.25, 1., 1.]] };
+    let sums = PrecomputedSums { g_total: 0., h_total: 0.5, y_total: 1., n_total: 2., parent_entropy: 1. };
+    let mut p = TreeParams { min_samples_split: 2, min_child_weight: 0., reg_lambda: 0., gamma: 1.1, ..Default::default() };
+    let gain = |p: &TreeParams| find_best_split_cached_optimized(&hist, &sums, p, 0).best_gain;
+    assert!((gain(&p) - 0.2).abs() < 1e-12);
+    p.release = true;
+    assert_eq!(gain(&p), f64::NEG_INFINITY);
+    p.gamma = 1.;
+    assert_eq!(gain(&p), f64::NEG_INFINITY);
+    p.gamma = 0.9;
+    assert!((gain(&p) - 0.4).abs() < 1e-12);
+    p.mi_weight = 0.;
+    assert!((gain(&p) - 0.1).abs() < 1e-12);
 }

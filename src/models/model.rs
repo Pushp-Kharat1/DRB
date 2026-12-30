@@ -552,6 +552,8 @@ impl OptimizedPKBoostShannon {
                     .map(|&i| histogram_builder.n_bins_per_feature[i])
                     .collect(),
                 feature_elimination_threshold: 0.01,
+                #[cfg(feature = "restricted")]
+                release: false,
             };
 
             // PHASE 2 & 3: Tree fitting + direct leaf prediction reuse

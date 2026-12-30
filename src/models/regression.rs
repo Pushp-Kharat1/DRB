@@ -336,6 +336,8 @@ impl PKBoostRegressor {
                     .map(|&i| hb.n_bins_per_feature[i])
                     .collect(),
                 feature_elimination_threshold: 0.01,
+                #[cfg(feature = "restricted")]
+                release: false,
             };
 
             tree.fit_optimized_with_predictions(
