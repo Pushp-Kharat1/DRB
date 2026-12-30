@@ -91,6 +91,7 @@ struct State {
     version: u32,
     steps: Vec<guard::Applied>,
     completed: usize,
+    validation_used: bool,
     stop: train::Stop,
     contract: String,
     fitted: bool,
@@ -132,7 +133,7 @@ impl State {
             )?;
         }
         require(
-            (self.trees.len() > 0
+            (!self.trees.is_empty()
                 || (self.completed == 0
                     && matches!(
                         self.stop,
@@ -140,6 +141,9 @@ impl State {
                     )))
                 && self.trees.len() == self.steps.len()
                 && self.completed >= self.trees.len()
+                && (self.validation_used || self.completed == self.trees.len())
+                && (self.stop != train::Stop::Validation || self.validation_used)
+                && (self.stop != train::Stop::InsufficientCurvature || B)
                 && self.completed <= self.config.n_estimators
                 && (self.stop != train::Stop::Limit || self.completed == self.config.n_estimators)
                 && self.trees.iter().zip(&self.steps).all(|(t, s)| {
@@ -223,6 +227,10 @@ impl<const B: bool> Model<B> {
             c.n_estimators * x.ncols() <= 2_000_000,
             "feature index capacity exceeded",
         )?;
+        let level_nodes = x.nrows().min(1usize << c.max_depth);
+        let active_features = ((c.colsample_bytree * x.ncols() as f64) as usize).max(1);
+        require(level_nodes <= 8_000_000 / 33 / active_features,
+            "worst-case histogram level exceeds diagnostic allocation budget")?;
         let state = train::train::<B>(c, x, y, validation, verbose, |_, _, _| {})?;
         state.check::<B>()?;
         self.state = Some(state);

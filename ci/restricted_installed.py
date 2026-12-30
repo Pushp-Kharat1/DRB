@@ -67,6 +67,11 @@ for cls,opts in [(C,{}),(sk.PKBoostRegressor,dict(objective="mse"))]:
         np.testing.assert_array_equal(pred,m.predict(x))
     reject("nested mixed update",lambda:m.set_params(n_estimators=6,auto=True))
     assert m.n_estimators==3
+    for field in ("class_weight", "sample_weight", "histogram_bins"):
+        setattr(m,field,3)
+        reject(field,lambda:m.fit(x,target))
+        delattr(m,field)
+        unchanged()
     reject("sample",lambda:m.fit(x,target,sample_weight=y))
     reject("validation",lambda:m.fit(x,target,eval_set=(x[:,:1],target)))
     reject("nonfinite",lambda:m.fit(x+np.inf,target))
@@ -75,7 +80,7 @@ for cls,opts in [(C,{}),(sk.PKBoostRegressor,dict(objective="mse"))]:
     reject("unpaired",lambda:m._model.fit(x,target,x))
     reject("native sample",lambda:m._model.fit(x,target,sample_weight=y))
     reject("unversioned",lambda:m._model.restore(b'{}'))
-    for key,value in [("version",2),("width",3),("fitted",False),("extra",1),("objective","auto")]:
+    for key,value in [("version",1),("version",3),("width",3),("fitted",False),("extra",1),("objective","auto")]:
         doc=json.loads(before)
         doc[key]=value
         reject(key,lambda:m._model.restore(json.dumps(doc).encode()))

@@ -111,6 +111,12 @@ pub(super) fn train<const B: bool>(
             stop = Stop::Stationary;
             break;
         }
+        // Structural impossibility is determined on the full training set.
+        // A noisy sample mean must not displace an optimal constant intercept.
+        if n < c.min_samples_split || histogram.n_bins_per_feature.iter().all(|&k| k == 1) {
+            stop = Stop::Unsplittable;
+            break;
+        }
         let mut rows: Vec<_> = (0..n)
             .filter(|_| c.subsample == 1. || rng.random::<f64>() < c.subsample)
             .collect();
@@ -242,6 +248,7 @@ pub(super) fn train<const B: bool>(
         trees,
         steps,
         completed,
+        validation_used: held.is_some(),
         stop,
     })
 }

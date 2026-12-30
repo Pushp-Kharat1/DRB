@@ -30,6 +30,11 @@ def _labels(y, classes):
 
 class _Restricted(BaseEstimator):
     def _requested(self):
+        prohibited = {"class_weight", "sample_weight", "auto_weight", "histogram_bins"}
+        if not self._binary:
+            prohibited.add("scale_pos_weight")
+        if prohibited.intersection(self.__dict__):
+            raise ValueError("unsupported direct configuration")
         params = self.get_params(deep=False)
         if params.pop("auto") is not False:
             raise ValueError("automatic configuration is unavailable")
