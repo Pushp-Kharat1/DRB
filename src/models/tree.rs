@@ -1310,8 +1310,8 @@ impl OptimizedTreeShannon {
             selected[f] = true;
         }
         let mut seen = vec![false; n];
-        let mut todo = vec![(0, 0)];
-        while let Some((i, level)) = todo.pop() {
+        let mut todo = vec![(0, 0, Vec::<(usize, usize, usize)>::new())];
+        while let Some((i, level, mut path)) = todo.pop() {
             if i >= n || seen[i] || level > depth {
                 return false;
             }
@@ -1321,11 +1321,23 @@ impl OptimizedTreeShannon {
                 2 => {
                     let f = self.split_features[i];
                     let t = self.split_thresholds[i];
-                    if f >= bins.len() || !selected[f] || t < 0 || t as usize >= bins[f] {
+                    if f >= bins.len() || !selected[f] || t < 0 || t as usize + 1 >= bins[f] {
                         return false;
                     }
-                    todo.push((self.left_children[i], level + 1));
-                    todo.push((self.right_children[i], level + 1));
+                    let (lo, hi) = path
+                        .iter()
+                        .rev()
+                        .find(|r| r.0 == f)
+                        .map_or((0, bins[f]), |r| (r.1, r.2));
+                    let cut = t as usize + 1;
+                    if cut <= lo || cut >= hi {
+                        return false;
+                    }
+                    let mut left = path.clone();
+                    left.push((f, lo, cut));
+                    path.push((f, cut, hi));
+                    todo.push((self.left_children[i], level + 1, left));
+                    todo.push((self.right_children[i], level + 1, path));
                 }
                 _ => return false,
             }

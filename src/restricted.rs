@@ -162,6 +162,8 @@ impl State {
                 && (self.validation_used || self.completed == self.trees.len())
                 && (self.stop != train::Stop::Validation || self.validation_used)
                 && (self.stop != train::Stop::InsufficientCurvature || B)
+                && (self.completed < self.config.n_estimators
+                    || matches!(self.stop, train::Stop::Limit | train::Stop::Validation))
                 && self.completed <= self.config.n_estimators
                 && (self.stop != train::Stop::Limit || self.completed == self.config.n_estimators)
                 && self.trees.iter().zip(&self.steps).all(|(t, s)| {
