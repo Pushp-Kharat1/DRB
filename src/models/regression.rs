@@ -538,10 +538,10 @@ impl PKBoostRegressor {
         }
 
         for tree in &self.trees {
-            for sample_idx in 0..n_samples {
+            for (sample_idx, stages) in cumulative_preds.iter_mut().enumerate() {
                 let tree_pred = tree.predict_from_transposed(&transposed, sample_idx);
-                let last_pred = *cumulative_preds[sample_idx].last().unwrap();
-                cumulative_preds[sample_idx].push(last_pred + self.learning_rate * tree_pred);
+                let last_pred = *stages.last().unwrap();
+                stages.push(last_pred + self.learning_rate * tree_pred);
             }
         }
 

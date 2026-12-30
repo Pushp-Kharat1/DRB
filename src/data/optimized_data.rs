@@ -706,12 +706,13 @@ mod tests {
         let y = Array1::from_shape_fn(n, |i| (i % 2) as f64);
         let idx: Vec<usize> = (0..n).rev().collect();
         let hist = t.build_histogram_vectorized(0, &idx, &g.view(), &h.view(), &y.view(), 5);
-        for b in 0..5 {
+        assert_eq!(hist.bins.len(), 5);
+        for (b, bin) in hist.bins.iter().enumerate() {
             let members: Vec<usize> = (0..n).filter(|i| i % 5 == b).collect();
-            assert_eq!(hist.bins[b][3], members.len() as f64);
-            assert_eq!(hist.bins[b][0], members.iter().map(|&i| g[i]).sum::<f64>());
-            assert_eq!(hist.bins[b][1], members.iter().map(|&i| h[i]).sum::<f64>());
-            assert_eq!(hist.bins[b][2], members.iter().map(|&i| y[i]).sum::<f64>());
+            assert_eq!(bin[3], members.len() as f64);
+            assert_eq!(bin[0], members.iter().map(|&i| g[i]).sum::<f64>());
+            assert_eq!(bin[1], members.iter().map(|&i| h[i]).sum::<f64>());
+            assert_eq!(bin[2], members.iter().map(|&i| y[i]).sum::<f64>());
         }
     }
 

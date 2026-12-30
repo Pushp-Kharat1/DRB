@@ -762,8 +762,8 @@ impl OptimizedPKBoostShannon {
         for chunk in self.trees.chunks(TREE_CHUNK_SIZE) {
             for tree in chunk {
                 // Process all samples for this tree chunk
-                for i in 0..n_samples {
-                    predictions[i] +=
+                for (i, prediction) in predictions.iter_mut().enumerate() {
+                    *prediction +=
                         self.learning_rate * tree.predict_from_transposed(&transposed_data, i);
                 }
             }
