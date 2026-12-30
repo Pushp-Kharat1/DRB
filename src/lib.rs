@@ -249,19 +249,19 @@ mod adversarial;
 #[cfg(not(feature = "restricted"))]
 #[path = "training/auto_params.rs"]
 pub mod auto_params;
-#[cfg(feature = "restricted")]
+#[cfg(all(feature = "restricted", test))]
 #[path = "training/auto_params.rs"]
 mod auto_params;
 #[cfg(not(feature = "restricted"))]
 #[path = "training/auto_tuner.rs"]
 pub mod auto_tuner;
-#[cfg(feature = "restricted")]
+#[cfg(all(feature = "restricted", test))]
 #[path = "training/auto_tuner.rs"]
 mod auto_tuner;
 #[cfg(not(feature = "restricted"))]
 #[path = "core/constants.rs"]
 pub mod constants;
-#[cfg(feature = "restricted")]
+#[cfg(all(feature = "restricted", test))]
 #[path = "core/constants.rs"]
 mod constants;
 #[cfg(not(feature = "restricted"))]
@@ -285,7 +285,7 @@ mod histogram_builder;
 #[cfg(not(feature = "restricted"))]
 #[path = "core/huber_loss.rs"]
 pub mod huber_loss;
-#[cfg(feature = "restricted")]
+#[cfg(all(feature = "restricted", test))]
 #[path = "core/huber_loss.rs"]
 mod huber_loss;
 #[cfg(not(feature = "restricted"))]
@@ -303,7 +303,7 @@ mod living_regressor;
 #[cfg(not(feature = "restricted"))]
 #[path = "core/loss.rs"]
 pub mod loss;
-#[cfg(feature = "restricted")]
+#[cfg(all(feature = "restricted", test))]
 #[path = "core/loss.rs"]
 mod loss;
 #[cfg(not(feature = "restricted"))]
@@ -321,7 +321,7 @@ mod metrics;
 #[cfg(not(feature = "restricted"))]
 #[path = "models/model.rs"]
 pub mod model;
-#[cfg(feature = "restricted")]
+#[cfg(all(feature = "restricted", test))]
 #[path = "models/model.rs"]
 mod model;
 #[cfg(not(feature = "restricted"))]
@@ -360,7 +360,7 @@ pub mod python_bindings;
 #[cfg(not(feature = "restricted"))]
 #[path = "models/regression.rs"]
 pub mod regression;
-#[cfg(feature = "restricted")]
+#[cfg(all(feature = "restricted", test))]
 #[path = "models/regression.rs"]
 mod regression;
 #[cfg(not(feature = "restricted"))]
