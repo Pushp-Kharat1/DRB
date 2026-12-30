@@ -1,4 +1,5 @@
 //! Opt-in restricted diagnostic surface. Never derive Deserialize on a live model.
+mod guard;
 use crate::{
     histogram_builder::{BinConvention, OptimizedHistogramBuilder},
     loss::OptimizedShannonLoss,

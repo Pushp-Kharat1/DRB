@@ -15,6 +15,7 @@ if sys.argv[2:] == ["--restricted"]:
         "restricted::scope_tests::transaction",
         "restricted::restore_transaction",
         "tree::newton_before_entropy",
+        "restricted::guard::armijo",
         "restricted::scope_tests::unit_and_capacity",
     ]
 exe = str(pathlib.Path(sys.argv[1]).resolve(strict=True))
