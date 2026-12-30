@@ -1312,9 +1312,13 @@ mod tests {
 
 #[cfg(feature = "restricted")]
 impl OptimizedTreeShannon {
-    pub(crate) fn validate_release(&self, depth: usize, bins: &[usize]) -> bool {
+    pub(crate) fn release_slots(&self) -> Option<usize> {
+        let depth = self.max_depth;
+        if !(1..=16).contains(&depth) {
+            return None;
+        }
         let n = 1usize << (depth + 1);
-        if self.max_depth != depth
+        if self.feature_indices.is_empty()
             || [
                 self.node_types.len(),
                 self.leaf_values.len(),
@@ -1325,10 +1329,28 @@ impl OptimizedTreeShannon {
             ]
             .iter()
             .any(|&len| len != n)
-            || self.feature_indices.is_empty()
-            || self.feature_indices.len() > bins.len()
         {
+            return None;
+        }
+        Some(n)
+    }
+    pub(crate) fn validate_release(&self, depth: usize, bins: &[usize]) -> bool {
+        let Some(n) = self.release_slots() else {
             return false;
+        };
+        if depth != self.max_depth || self.feature_indices.len() > bins.len() {
+            return false;
+        }
+        // The level-wise producer allocates consecutive child pairs in
+        // indexed parent order, even when node work runs in parallel.
+        let mut next = 1;
+        for (i, &kind) in self.node_types.iter().enumerate() {
+            if kind == 2 {
+                if self.left_children[i] != next || self.right_children[i] != next + 1 {
+                    return false;
+                }
+                next += 2;
+            }
         }
         let mut selected = vec![false; bins.len()];
         for &f in &self.feature_indices {

@@ -16,6 +16,7 @@ if sys.argv[2:] == ["--restricted"]:
         "restricted::restore_transaction",
         "restricted::validation_chronology",
         "restricted::decode::schema_limits",
+        "restricted::decode::cumulative_limits",
         "tree::newton_before_entropy",
         "tree::entropy_order_controls",
         "restricted::train::isolated_positive_below_child_minimum",

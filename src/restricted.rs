@@ -106,7 +106,7 @@ struct State {
     width: usize,
     base: f64,
     histogram: OptimizedHistogramBuilder,
-    #[serde(deserialize_with = "decode::bounded::<_,_,10000>")]
+    #[serde(deserialize_with = "decode::trees")]
     trees: Vec<OptimizedTreeShannon>,
 }
 impl State {

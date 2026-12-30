@@ -87,3 +87,66 @@ fn schema_limits() {
         );
     }
 }
+
+// The per-array decoder limits the current uncommitted tree. Charge all
+// six equally sized node arrays as one slot per index, plus feature indices,
+// before retaining the tree. These are the existing fit budgets.
+#[derive(Default)]
+struct Budget {
+    slots: usize,
+    features: usize,
+}
+impl Budget {
+    fn charge(&mut self, slots: usize, features: usize) -> Option<()> {
+        let next = self.slots.checked_add(slots)?;
+        let indices = self.features.checked_add(features)?;
+        if next > 1_000_000 || indices > 2_000_000 {
+            return None;
+        }
+        self.slots = next;
+        self.features = indices;
+        Some(())
+    }
+}
+pub(super) fn trees<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<super::OptimizedTreeShannon>, D::Error> {
+    struct Forest;
+    impl<'de> Visitor<'de> for Forest {
+        type Value = Vec<super::OptimizedTreeShannon>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("bounded fitted trees")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            let mut budget = Budget::default();
+            while out.len() < 10_000 {
+                let Some(tree) = seq.next_element::<super::OptimizedTreeShannon>()? else {
+                    return Ok(out);
+                };
+                tree.release_slots()
+                    .and_then(|slots| budget.charge(slots, tree.feature_indices.len()))
+                    .ok_or_else(|| {
+                        A::Error::custom("invalid tree dimensions or aggregate capacity")
+                    })?;
+                out.try_reserve(1).map_err(A::Error::custom)?;
+                out.push(tree);
+            }
+            if seq.next_element::<IgnoredAny>()?.is_some() {
+                return Err(A::Error::invalid_length(10001, &self));
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_seq(Forest)
+}
+#[test]
+fn cumulative_limits() {
+    let mut b = Budget::default();
+    assert_eq!(b.charge(999_999, 1_999_999), Some(()));
+    assert!(b.charge(2, 1).is_none());
+    assert!(b.charge(1, 2).is_none());
+    assert!(b.charge(usize::MAX, 1).is_none());
+    assert!(b.charge(1, usize::MAX).is_none());
+    assert_eq!(b.charge(1, 1), Some(()));
+}
