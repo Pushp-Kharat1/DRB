@@ -118,12 +118,40 @@ impl Default for HistSplitResult {
 pub struct OptimizedTreeShannon {
     max_depth: usize,
     // Struct of Arrays (SoA) - excellent for cache locality
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     node_types: Vec<u8>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     leaf_values: Vec<f64>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     split_features: Vec<usize>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     split_thresholds: Vec<i16>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     left_children: Vec<usize>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     right_children: Vec<usize>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,4096>")
+    )]
     pub feature_indices: Vec<usize>,
 }
 

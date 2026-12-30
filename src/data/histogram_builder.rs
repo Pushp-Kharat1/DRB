@@ -24,8 +24,20 @@ fn legacy_bin_convention() -> BinConvention {
 #[cfg_attr(feature = "restricted", serde(deny_unknown_fields))]
 pub struct OptimizedHistogramBuilder {
     pub max_bins: usize,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::edges")
+    )]
     pub bin_edges: Vec<Vec<f64>>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,4096>")
+    )]
     pub n_bins_per_feature: Vec<usize>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,4096>")
+    )]
     pub medians: Vec<f64>,
     #[serde(default = "legacy_bin_convention")]
     pub bin_convention: BinConvention,

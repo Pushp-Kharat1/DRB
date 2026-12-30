@@ -1,4 +1,5 @@
 //! Opt-in restricted diagnostic surface. Never derive Deserialize on a live model.
+pub(crate) mod decode;
 mod guard;
 mod train;
 use crate::{
@@ -89,6 +90,7 @@ fn pair<const B: bool>((x, y): Pair, width: usize) -> Result<()> {
 #[serde(deny_unknown_fields)]
 struct State {
     version: u32,
+    #[serde(deserialize_with = "decode::bounded::<_,_,10000>")]
     steps: Vec<guard::Applied>,
     completed: usize,
     validation_used: bool,
@@ -104,6 +106,7 @@ struct State {
     width: usize,
     base: f64,
     histogram: OptimizedHistogramBuilder,
+    #[serde(deserialize_with = "decode::bounded::<_,_,10000>")]
     trees: Vec<OptimizedTreeShannon>,
 }
 impl State {
@@ -387,9 +390,9 @@ impl<const B: bool> Model<B> {
     pub fn to_json(&self) -> Result<String> {
         let s = self.fitted()?;
         s.check::<B>()?;
-        let text = serde_json::to_string(s).map_err(|e| e.to_string())?;
-        require(text.len() <= MAX_BYTES, "model exceeds diagnostic limit")?;
-        Ok(text)
+        let mut output = decode::Output(Vec::new());
+        serde_json::to_writer(&mut output, s).map_err(|e| e.to_string())?;
+        String::from_utf8(output.0).map_err(|e| e.to_string())
     }
     pub fn from_bytes(data: &[u8]) -> Result<Self> {
         require(data.len() <= MAX_BYTES, "model exceeds diagnostic limit")?;
