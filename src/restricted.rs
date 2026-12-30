@@ -120,13 +120,13 @@ impl State {
             return self.stop != Stop::Validation;
         }
         let cadence = if B { 20 } else { 10 };
-        if best == 0 || best > k || (best != 1 && !best.is_multiple_of(cadence)) {
+        if best == 0 || best > k || (best != 1 && best % cadence != 0) {
             return false;
         }
         let previous = (((k - 1) / cadence) * cadence).max(1);
         let expired = |at: usize| {
             if B {
-                at / cadence - best / cadence + usize::from(!at.is_multiple_of(cadence)) >= 75
+                at / cadence - best / cadence + usize::from(at % cadence != 0 && at != best) >= 75
             } else {
                 at - best >= 50
             }
@@ -134,7 +134,7 @@ impl State {
         if expired(previous) {
             return false;
         }
-        let scheduled = k.is_multiple_of(cadence) || k == self.config.n_estimators;
+        let scheduled = k % cadence == 0 || k == self.config.n_estimators;
         (self.stop == Stop::Validation) == (scheduled && expired(k))
     }
 
