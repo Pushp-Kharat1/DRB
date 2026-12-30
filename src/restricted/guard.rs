@@ -232,3 +232,19 @@ fn quadratic() {
     assert!(test(&c, &[1., 1.], &[1.]).is_none());
     assert_eq!(mean(&[f64::MAX, -f64::MAX]).unwrap(), 0.);
 }
+
+#[test]
+fn exact_mean_extremes() {
+    let m = f64::MAX;
+    let u = f64::from_bits(1);
+    for (v, want) in [
+        (vec![m, m], m),
+        (vec![m, m, -m, -m, 1.], 0.2),
+        (vec![m, u, -m, u], 0.),
+        (vec![u, 2. * u], 2. * u),
+        (vec![-m, -m], -m),
+        (vec![m, 1., -m], 1. / 3.),
+    ] {
+        assert_eq!(mean(&v).unwrap(), want);
+    }
+}
