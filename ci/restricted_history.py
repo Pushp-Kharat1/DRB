@@ -69,9 +69,20 @@ assert 0. < score < 1e-5
 print("valid first AP", score)
 check(m, x, {"best_score": 0.})
 m = R(n_estimators=1, objective="mse", learning_rate=1., **cfg).fit(x, y, eval_set=(x, y))
+# For 40 ordered unique inputs, rank 19 is not a 32-bin edge.
+# The chosen cut leaves 19 zeros and a group of 20 ones plus one zero.
+d = json.loads(m._model.to_json())
+assert 19. not in d["histogram"]["bin_edges"][0]
+np.testing.assert_allclose(d["best_score"], np.sqrt(1. / 42.), rtol=1e-14, atol=0.)
+np.testing.assert_allclose(m.predict(x), np.r_[np.zeros(19), np.full(21, 20./21.)], rtol=1e-14, atol=0.)
+print("quantized reference RMSE", d["best_score"])
+two_bins = y[:, None].copy()
+m = R(n_estimators=1, objective="mse", learning_rate=1., **cfg).fit(
+    two_bins, y, eval_set=(two_bins, y))
+np.testing.assert_array_equal(m.predict(two_bins), y)
 assert json.loads(m._model.to_json())["best_score"] == 0.
 print("valid perfect RMSE")
-check(m, x, {"best_score": -1., "stop": "InsufficientCurvature"})
+check(m, two_bins, {"best_score": -1., "stop": "InsufficientCurvature"})
 
 # A fitted constant binary intercept has no zero-gradient terminal state.
 m = C(n_estimators=3, **cfg).fit(np.zeros_like(x), y)
