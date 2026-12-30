@@ -1351,3 +1351,27 @@ impl OptimizedTreeShannon {
             .filter_map(|(&kind,&value)| (kind==1).then_some(value)).collect()
     }
 }
+
+#[cfg(all(test,feature="restricted"))]
+#[test]
+fn entropy_order_controls(){
+    let select=|bins:[(usize,usize);3],k:usize,gamma:f64,weight:f64|{
+        let n=(bins.iter().map(|(a,b)|a+b).sum::<usize>()*k) as f64;
+        let pos=(bins.iter().map(|(a,_)|a).sum::<usize>()*k) as f64;
+        let p=pos/n;
+        let hist=CachedHistogram{bins:bins.into_iter().map(|(a,b)|{
+            let count=((a+b)*k) as f64;
+            [count*p-(a*k) as f64,count*p*(1.-p),(a*k) as f64,count]
+        }).collect()};
+        let sums=PrecomputedSums{n_total:n,y_total:pos,g_total:0.,h_total:n*p*(1.-p),parent_entropy:calculate_shannon_entropy(n-pos,pos)};
+        let params=TreeParams{release:true,min_samples_split:2,min_child_weight:0.,gamma,reg_lambda:0.,mi_weight:weight,..Default::default()};
+        find_best_split_cached_optimized(&hist,&sums,&params,0).best_bin_idx
+    };
+    let a=[(0,2),(1,3),(3,4)];
+    let b=[a[2],a[1],a[0]];
+    assert_eq!(select(a,1,0.5,0.3),0);
+    assert_eq!(select(b,1,0.5,0.3),0);
+    assert_eq!(select(b,100,0.5,0.3),1);
+    assert_eq!(select(b,1,0.5,0.),1);
+    assert_eq!(select([(0,1),(1,1),(1,0)],1,0.,0.),0);
+}

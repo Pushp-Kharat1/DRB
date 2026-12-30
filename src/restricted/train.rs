@@ -245,3 +245,46 @@ pub(super) fn train<const B: bool>(
         stop,
     })
 }
+
+#[cfg(test)]
+#[test]
+fn every_prefix(){
+use ndarray::{array,Array2};
+let x=Array2::from_shape_fn((10000,1),|(i,_)|f64::from(i==0));
+let y=x.column(0);
+let v=array![[0.],[1.],[0.5]];
+let vy=array![0.,1.,0.];
+for rate in [0.05,0.25,0.5,1.]{
+let cfg=Config{learning_rate:rate,max_depth:1,n_estimators:6,min_child_weight:0.001, ..scope_tests::config()};
+let mut traces=Vec::new();
+let s=train::<true>(&cfg,x.view(),y,Some((v.view(),vy.view())),false,|raw,valid,trees|{
+let replay=|bin:i16|trees.iter().fold(-9999_f64.ln(),|f,t|f+t.predict_single(&[bin]));
+assert_eq!(raw[0],replay(1));
+assert!(raw[1..].iter().all(|&p|p==replay(0)));
+assert_eq!(valid,&[replay(0),replay(1),replay(1)]);
+traces.push((raw.to_vec(),valid.to_vec()));
+}).unwrap();
+assert_eq!(s.completed,traces.len());
+assert_eq!(traces.len(),6);
+let keep=s.trees.len();
+let m=Binary{config:cfg,state:Some(s)};
+let restored=Binary::from_bytes(m.to_json().unwrap().as_bytes()).unwrap();
+for model in [m,restored]{
+assert_eq!(model.raw(x.view()).unwrap().to_vec(),traces[keep-1].0);
+assert_eq!(model.raw(v.view()).unwrap().to_vec(),traces[keep-1].1);
+}
+}
+}
+#[cfg(test)]
+#[test]
+fn full_row_rejection(){
+use ndarray::array;
+let c=Config{n_estimators:1,max_depth:1,learning_rate:0.1,reg_lambda:0.,gamma:0.5,..scope_tests::config()};
+let mut m=Mse::new(c).unwrap();
+let x=array![[-1.],[1.]];
+m.fit(x.view(),array![3.,3.].view(),None,false).unwrap();
+let old=m.to_json().unwrap();
+let err=m.fit(x.view(),array![-1.,1.].view(),None,false).unwrap_err();
+assert!(err.contains("no progress"));
+assert_eq!(m.to_json().unwrap(),old);
+}
