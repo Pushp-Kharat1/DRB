@@ -155,6 +155,13 @@ pub struct OptimizedTreeShannon {
     pub feature_indices: Vec<usize>,
 }
 
+// Keep aligned target and derivative inputs in one borrowed group.
+struct TrainingRows<T> {
+    y: T,
+    grad: T,
+    hess: T,
+}
+
 impl OptimizedTreeShannon {
     pub fn new(max_depth: usize) -> Self {
         let max_nodes = 2_usize.pow(max_depth as u32 + 1);
@@ -328,9 +335,7 @@ impl OptimizedTreeShannon {
     ) {
         self.fit_optimized_internal(
             transposed_data,
-            y,
-            grad,
-            hess,
+            TrainingRows { y, grad, hess },
             sample_indices,
             feature_indices,
             params,
@@ -351,9 +356,7 @@ impl OptimizedTreeShannon {
     ) {
         self.fit_optimized_internal(
             transposed_data,
-            y,
-            grad,
-            hess,
+            TrainingRows { y, grad, hess },
             sample_indices,
             feature_indices,
             params,
@@ -364,14 +367,13 @@ impl OptimizedTreeShannon {
     fn fit_optimized_internal(
         &mut self,
         transposed_data: &TransposedData,
-        y: &[f64],
-        grad: &[f64],
-        hess: &[f64],
+        rows: TrainingRows<&[f64]>,
         sample_indices: &[usize],
         feature_indices: &[usize],
         params: &TreeParams,
         mut tree_preds: Option<&mut [f64]>,
     ) {
+        let TrainingRows { y, grad, hess } = rows;
         if transposed_data.n_samples == 0 || sample_indices.is_empty() {
             return;
         }
@@ -395,9 +397,11 @@ impl OptimizedTreeShannon {
         let root_hists = build_hists_optimized(
             &self.feature_indices,
             transposed_data,
-            &y_view,
-            &grad_view,
-            &hess_view,
+            TrainingRows {
+                y: &y_view,
+                grad: &grad_view,
+                hess: &hess_view,
+            },
             sample_indices,
             params,
             true,
@@ -438,9 +442,11 @@ impl OptimizedTreeShannon {
                             task,
                             feature_indices,
                             transposed_data,
-                            &y_view,
-                            &grad_view,
-                            &hess_view,
+                            TrainingRows {
+                                y: &y_view,
+                                grad: &grad_view,
+                                hess: &hess_view,
+                            },
                             params,
                             max_depth,
                             parallel_features,
@@ -455,9 +461,11 @@ impl OptimizedTreeShannon {
                             task,
                             feature_indices,
                             transposed_data,
-                            &y_view,
-                            &grad_view,
-                            &hess_view,
+                            TrainingRows {
+                                y: &y_view,
+                                grad: &grad_view,
+                                hess: &hess_view,
+                            },
                             params,
                             max_depth,
                             parallel_features,
@@ -751,13 +759,16 @@ fn process_split_task(
     task: SplitTask,
     feature_indices: &[usize],
     transposed_data: &TransposedData,
-    y_view: &ArrayView1<f64>,
-    grad_view: &ArrayView1<f64>,
-    hess_view: &ArrayView1<f64>,
+    rows: TrainingRows<&ArrayView1<f64>>,
     params: &TreeParams,
     max_depth: usize,
     parallel_features: bool,
 ) -> NodeProcessResult {
+    let TrainingRows {
+        y: y_view,
+        grad: grad_view,
+        hess: hess_view,
+    } = rows;
     #[cfg(feature = "codex-node-order-instrumentation")]
     record_node_index_order(task.node_index, task.depth, &task.sample_indices);
     let n_samples = task.sample_indices.len();
@@ -854,9 +865,11 @@ fn process_split_task(
         let smaller_hists = build_hists_optimized(
             feature_indices,
             transposed_data,
-            y_view,
-            grad_view,
-            hess_view,
+            TrainingRows {
+                y: y_view,
+                grad: grad_view,
+                hess: hess_view,
+            },
             &left_indices,
             params,
             parallel_features,
@@ -881,9 +894,11 @@ fn process_split_task(
         let smaller_hists = build_hists_optimized(
             feature_indices,
             transposed_data,
-            y_view,
-            grad_view,
-            hess_view,
+            TrainingRows {
+                y: y_view,
+                grad: grad_view,
+                hess: hess_view,
+            },
             &right_indices,
             params,
             parallel_features,
@@ -922,13 +937,12 @@ fn process_split_task(
 fn build_hists_optimized(
     feature_indices: &[usize],
     transposed_data: &TransposedData,
-    y: &ArrayView1<f64>,
-    grad: &ArrayView1<f64>,
-    hess: &ArrayView1<f64>,
+    rows: TrainingRows<&ArrayView1<f64>>,
     indices: &[usize],
     params: &TreeParams,
     parallel_features: bool,
 ) -> Vec<CachedHistogram> {
+    let TrainingRows { y, grad, hess } = rows;
     // Parallel threshold: balance overhead vs speedup
     let use_parallel = parallel_features && feature_indices.len() >= 4 && indices.len() >= 10000;
 
@@ -1242,9 +1256,11 @@ mod tests {
                 build_hists_optimized(
                     &feats,
                     &t,
-                    &y.view(),
-                    &g.view(),
-                    &h.view(),
+                    TrainingRows {
+                        y: &y.view(),
+                        grad: &g.view(),
+                        hess: &h.view(),
+                    },
                     idx,
                     &params,
                     true,
