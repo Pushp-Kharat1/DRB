@@ -214,86 +214,249 @@
 //!
 //! This project is dual licensed under the GPL-3.0 License and Apache 2.0, Authors may choose either.
 
+#[cfg(not(feature = "restricted"))]
 #[path = "runtime/adaptive_parallel.rs"]
 pub mod adaptive_parallel;
+#[cfg(feature = "restricted")]
+#[path = "runtime/adaptive_parallel.rs"]
+mod adaptive_parallel;
+#[cfg(not(feature = "restricted"))]
 #[path = "runtime/prospective_gate.rs"]
 pub mod prospective_gate;
+#[cfg(feature = "restricted")]
+#[path = "runtime/prospective_gate.rs"]
+mod prospective_gate;
+#[cfg(not(feature = "restricted"))]
 #[path = "models/adversarial.rs"]
 pub mod adversarial;
+#[cfg(feature = "restricted")]
+#[path = "models/adversarial.rs"]
+mod adversarial;
+#[cfg(not(feature = "restricted"))]
 #[path = "training/auto_params.rs"]
 pub mod auto_params;
+#[cfg(feature = "restricted")]
+#[path = "training/auto_params.rs"]
+mod auto_params;
+#[cfg(not(feature = "restricted"))]
 #[path = "training/auto_tuner.rs"]
 pub mod auto_tuner;
+#[cfg(feature = "restricted")]
+#[path = "training/auto_tuner.rs"]
+mod auto_tuner;
+#[cfg(not(feature = "restricted"))]
 #[path = "core/constants.rs"]
 pub mod constants;
+#[cfg(feature = "restricted")]
+#[path = "core/constants.rs"]
+mod constants;
+#[cfg(not(feature = "restricted"))]
 #[path = "kernels/entropy_table.rs"]
 pub mod entropy_table;
+#[cfg(feature = "restricted")]
+#[path = "kernels/entropy_table.rs"]
+mod entropy_table;
 #[path = "kernels/histogram_avx.rs"]
 mod histogram_avx;
 #[path = "kernels/histogram_scalar.rs"]
 mod histogram_scalar;
 // #[path = "runtime/fork_parallel.rs"]
 // pub mod fork_parallel;
+#[cfg(not(feature = "restricted"))]
 #[path = "data/histogram_builder.rs"]
 pub mod histogram_builder;
+#[cfg(feature = "restricted")]
+#[path = "data/histogram_builder.rs"]
+mod histogram_builder;
+#[cfg(not(feature = "restricted"))]
 #[path = "core/huber_loss.rs"]
 pub mod huber_loss;
+#[cfg(feature = "restricted")]
+#[path = "core/huber_loss.rs"]
+mod huber_loss;
+#[cfg(not(feature = "restricted"))]
 #[path = "models/living_booster.rs"]
 pub mod living_booster;
+#[cfg(feature = "restricted")]
+#[path = "models/living_booster.rs"]
+mod living_booster;
+#[cfg(not(feature = "restricted"))]
 #[path = "models/living_regressor.rs"]
 pub mod living_regressor;
+#[cfg(feature = "restricted")]
+#[path = "models/living_regressor.rs"]
+mod living_regressor;
+#[cfg(not(feature = "restricted"))]
 #[path = "core/loss.rs"]
 pub mod loss;
+#[cfg(feature = "restricted")]
+#[path = "core/loss.rs"]
+mod loss;
+#[cfg(not(feature = "restricted"))]
 #[path = "runtime/metabolism.rs"]
 pub mod metabolism;
+#[cfg(feature = "restricted")]
+#[path = "runtime/metabolism.rs"]
+mod metabolism;
+#[cfg(not(feature = "restricted"))]
 #[path = "metrics/metrics.rs"]
 pub mod metrics;
+#[cfg(feature = "restricted")]
+#[path = "metrics/metrics.rs"]
+mod metrics;
+#[cfg(not(feature = "restricted"))]
 #[path = "models/model.rs"]
 pub mod model;
+#[cfg(feature = "restricted")]
+#[path = "models/model.rs"]
+mod model;
+#[cfg(not(feature = "restricted"))]
 #[path = "models/multiclass.rs"]
 pub mod multiclass;
+#[cfg(feature = "restricted")]
+#[path = "models/multiclass.rs"]
+mod multiclass;
+#[cfg(not(feature = "restricted"))]
 #[path = "data/optimized_data.rs"]
 pub mod optimized_data;
+#[cfg(feature = "restricted")]
+#[path = "data/optimized_data.rs"]
+mod optimized_data;
+#[cfg(not(feature = "restricted"))]
 #[path = "models/partitioned_classifier.rs"]
 pub mod partitioned_classifier;
+#[cfg(feature = "restricted")]
+#[path = "models/partitioned_classifier.rs"]
+mod partitioned_classifier;
+#[cfg(not(feature = "restricted"))]
 #[path = "core/precision.rs"]
 pub mod precision;
+#[cfg(feature = "restricted")]
+#[path = "core/precision.rs"]
+mod precision;
+#[cfg(not(feature = "restricted"))]
 #[path = "runtime/profiler.rs"]
 pub mod profiler;
+#[cfg(feature = "restricted")]
+#[path = "runtime/profiler.rs"]
+mod profiler;
+#[cfg(not(feature = "restricted"))]
 #[path = "bindings/python_bindings.rs"]
 pub mod python_bindings;
+#[cfg(not(feature = "restricted"))]
 #[path = "models/regression.rs"]
 pub mod regression;
+#[cfg(feature = "restricted")]
+#[path = "models/regression.rs"]
+mod regression;
+#[cfg(not(feature = "restricted"))]
 #[path = "models/tree.rs"]
 pub mod tree;
+#[cfg(feature = "restricted")]
+#[path = "models/tree.rs"]
+mod tree;
+#[cfg(not(feature = "restricted"))]
 #[path = "models/tree_regression.rs"]
 pub mod tree_regression;
+#[cfg(feature = "restricted")]
+#[path = "models/tree_regression.rs"]
+mod tree_regression;
 
 // Re-exports for convenient access
+#[cfg(not(feature = "restricted"))]
 pub use adversarial::AdversarialEnsemble;
+#[cfg(feature = "restricted")]
+pub(crate) use adversarial::AdversarialEnsemble;
+#[cfg(not(feature = "restricted"))]
 pub use auto_params::{auto_params, AutoHyperParams, DataStats};
+#[cfg(feature = "restricted")]
+pub(crate) use auto_params::{auto_params, AutoHyperParams, DataStats};
+#[cfg(not(feature = "restricted"))]
 pub use constants::*;
+#[cfg(feature = "restricted")]
+pub(crate) use constants::*;
+#[cfg(not(feature = "restricted"))]
 pub use histogram_builder::{BinConvention, OptimizedHistogramBuilder};
+#[cfg(feature = "restricted")]
+pub(crate) use histogram_builder::{BinConvention, OptimizedHistogramBuilder};
+#[cfg(not(feature = "restricted"))]
 pub use huber_loss::HuberLoss;
+#[cfg(feature = "restricted")]
+pub(crate) use huber_loss::HuberLoss;
+#[cfg(not(feature = "restricted"))]
 pub use living_booster::AdversarialLivingBooster;
+#[cfg(feature = "restricted")]
+pub(crate) use living_booster::AdversarialLivingBooster;
+#[cfg(not(feature = "restricted"))]
 pub use living_regressor::{AdaptiveRegressor, SystemState};
+#[cfg(feature = "restricted")]
+pub(crate) use living_regressor::{AdaptiveRegressor, SystemState};
+#[cfg(not(feature = "restricted"))]
 pub use loss::{LossType, MSELoss, OptimizedShannonLoss, PoissonLoss};
+#[cfg(feature = "restricted")]
+pub(crate) use loss::{LossType, MSELoss, OptimizedShannonLoss, PoissonLoss};
+#[cfg(not(feature = "restricted"))]
 pub use metabolism::FeatureMetabolism;
+#[cfg(feature = "restricted")]
+pub(crate) use metabolism::FeatureMetabolism;
+#[cfg(not(feature = "restricted"))]
 pub use metrics::{calculate_pr_auc, calculate_roc_auc, calculate_shannon_entropy};
+#[cfg(feature = "restricted")]
+pub(crate) use metrics::{calculate_pr_auc, calculate_roc_auc, calculate_shannon_entropy};
+#[cfg(not(feature = "restricted"))]
 pub use model::{OptimizedPKBoostShannon, PKBoostBuilder};
+#[cfg(feature = "restricted")]
+pub(crate) use model::{OptimizedPKBoostShannon, PKBoostBuilder};
+#[cfg(not(feature = "restricted"))]
 pub use multiclass::MultiClassPKBoost;
+#[cfg(feature = "restricted")]
+pub(crate) use multiclass::MultiClassPKBoost;
+#[cfg(not(feature = "restricted"))]
 pub use optimized_data::CachedHistogram;
+#[cfg(feature = "restricted")]
+pub(crate) use optimized_data::CachedHistogram;
+#[cfg(not(feature = "restricted"))]
 pub use optimized_data::TransposedData;
+#[cfg(feature = "restricted")]
+pub(crate) use optimized_data::TransposedData;
+#[cfg(not(feature = "restricted"))]
 pub use partitioned_classifier::{
     PartitionConfig, PartitionMethod, PartitionedClassifier, PartitionedClassifierBuilder, TaskType,
 };
+#[cfg(feature = "restricted")]
+pub(crate) use partitioned_classifier::{
+    PartitionConfig, PartitionMethod, PartitionedClassifier, PartitionedClassifierBuilder, TaskType,
+};
+#[cfg(not(feature = "restricted"))]
 pub use precision::{AdaptiveCompute, PrecisionLevel, ProgressiveBuffer, ProgressivePrecision};
+#[cfg(feature = "restricted")]
+pub(crate) use precision::{AdaptiveCompute, PrecisionLevel, ProgressiveBuffer, ProgressivePrecision};
+#[cfg(not(feature = "restricted"))]
 pub use profiler::{enable_profiling, print_profiling_report, reset_profiler};
+#[cfg(feature = "restricted")]
+pub(crate) use profiler::{enable_profiling, print_profiling_report, reset_profiler};
+#[cfg(not(feature = "restricted"))]
 pub use regression::{
     calculate_mad, calculate_mae, calculate_r2, calculate_rmse, detect_outliers,
     MSELoss as RegressionMSELoss, PKBoostRegressor, RegressionLossType,
 };
+#[cfg(feature = "restricted")]
+pub(crate) use regression::{
+    calculate_mad, calculate_mae, calculate_r2, calculate_rmse, detect_outliers,
+    MSELoss as RegressionMSELoss, PKBoostRegressor, RegressionLossType,
+};
+#[cfg(not(feature = "restricted"))]
 pub use tree::{HistSplitResult, OptimizedTreeShannon, TreeParams};
+#[cfg(feature = "restricted")]
+pub(crate) use tree::{HistSplitResult, OptimizedTreeShannon, TreeParams};
 
 #[cfg(test)]
 mod phase81_fresh_math;
+
+#[cfg(all(feature = "restricted", any(feature = "codex-node-order-instrumentation", feature = "codex-legacy-bin-convention")))]
+compile_error!("restricted builds require the standard kernels and bin convention");
+
+#[cfg(feature = "restricted")]
+mod restricted;
+#[cfg(feature = "restricted")]
+pub use restricted::{Config, Binary, Mse};

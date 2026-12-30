@@ -65,6 +65,7 @@ name = "benchmark"
 path = "benchmarks/native/benchmark.rs"
 
 [features]
+restricted = []
 default = []
 codex-node-order-instrumentation = []
 codex-legacy-bin-convention = []

@@ -21,6 +21,7 @@ fn legacy_bin_convention() -> BinConvention {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "restricted", serde(deny_unknown_fields))]
 pub struct OptimizedHistogramBuilder {
     pub max_bins: usize,
     pub bin_edges: Vec<Vec<f64>>,

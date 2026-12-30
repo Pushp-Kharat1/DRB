@@ -10,6 +10,11 @@ ordinary = manifest["ordinary"]
 excluded = manifest["excluded"]
 assert manifest["schema"] == 1 and len(ordinary) == 75 and len(excluded) == 16
 assert len(set(ordinary + excluded)) == 91
+if sys.argv[2:] == ["--restricted"]:
+    ordinary = ordinary + [
+        "restricted::scope_tests::transaction",
+        "restricted::scope_tests::unit_and_capacity",
+    ]
 exe = str(pathlib.Path(sys.argv[1]).resolve(strict=True))
 listing = subprocess.run([exe, "--list"], check=True, text=True, capture_output=True, timeout=60)
 discovered = [line[:-6] for line in listing.stdout.splitlines() if line.endswith(": test")]

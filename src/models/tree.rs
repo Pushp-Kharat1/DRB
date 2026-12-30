@@ -114,6 +114,7 @@ impl Default for HistSplitResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "restricted", serde(deny_unknown_fields))]
 pub struct OptimizedTreeShannon {
     max_depth: usize,
     // Struct of Arrays (SoA) - excellent for cache locality
@@ -1257,5 +1258,51 @@ mod tests {
                 batch_preds[i]
             );
         }
+    }
+}
+
+#[cfg(feature = "restricted")]
+impl OptimizedTreeShannon {
+    pub(crate) fn validate_release(&self, depth: usize, bins: &[usize]) -> bool {
+        let n = 1usize << (depth + 1);
+        if self.max_depth != depth
+            || [self.node_types.len(), self.leaf_values.len(), self.split_features.len(),
+                self.split_thresholds.len(), self.left_children.len(), self.right_children.len()]
+                .iter().any(|&len| len != n)
+            || self.feature_indices.is_empty() || self.feature_indices.len() > bins.len()
+        {
+            return false;
+        }
+        let mut selected = vec![false; bins.len()];
+        for &f in &self.feature_indices {
+            if f >= bins.len() || selected[f] { return false; }
+            selected[f] = true;
+        }
+        let mut seen = vec![false; n];
+        let mut todo = vec![(0, 0)];
+        while let Some((i, level)) = todo.pop() {
+            if i >= n || seen[i] || level > depth { return false; }
+            seen[i] = true;
+            match self.node_types[i] {
+                1 if self.leaf_values[i].is_finite() => {}
+                2 => {
+                    let f = self.split_features[i];
+                    let t = self.split_thresholds[i];
+                    if f >= bins.len() || !selected[f] || t < 0 || t as usize >= bins[f] {
+                        return false;
+                    }
+                    todo.push((self.left_children[i], level + 1));
+                    todo.push((self.right_children[i], level + 1));
+                }
+                _ => return false,
+            }
+        }
+        (0..n).all(|i| {
+            (seen[i] || self.node_types[i] == 0)
+                && (self.node_types[i] == 1 || self.leaf_values[i] == 0.0)
+                && (self.node_types[i] == 2 || (self.split_features[i] == 0
+                    && self.split_thresholds[i] == 0 && self.left_children[i] == 0
+                    && self.right_children[i] == 0))
+        })
     }
 }

@@ -1,0 +1,300 @@
+//! Opt-in restricted diagnostic surface. Never derive Deserialize on a live model.
+use crate::{
+    histogram_builder::{BinConvention, OptimizedHistogramBuilder},
+    loss::OptimizedShannonLoss,
+    model::OptimizedPKBoostShannon,
+    regression::PKBoostRegressor,
+    tree::OptimizedTreeShannon,
+};
+use ndarray::{Array1, ArrayView1, ArrayView2};
+use serde::{Deserialize, Serialize};
+type Result<T> = std::result::Result<T, String>;
+type Pair<'a> = (ArrayView2<'a, f64>, ArrayView1<'a, f64>);
+pub type Binary = Model<true>;
+pub type Mse = Model<false>;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub n_estimators: usize,
+    pub learning_rate: f64,
+    pub max_depth: usize,
+    pub min_samples_split: usize,
+    pub min_child_weight: f64,
+    pub reg_lambda: f64,
+    pub gamma: f64,
+    pub subsample: f64,
+    pub colsample_bytree: f64,
+    pub scale_pos_weight: f64,
+    pub random_seed: Option<u64>,
+}
+fn require(ok: bool, msg: &str) -> Result<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(msg.into())
+    }
+}
+impl Config {
+    pub fn validate(&self) -> Result<()> {
+        require(
+            self.scale_pos_weight == 1.0,
+            "scale_pos_weight must be exactly one",
+        )?;
+        require(
+            (1..=16).contains(&self.max_depth)
+                && (1..=10000).contains(&self.n_estimators)
+                && self.n_estimators <= 1_000_000usize >> (self.max_depth + 1)
+                && (2..=16_000_000).contains(&self.min_samples_split),
+            "unsupported dimensions or tree capacity",
+        )?;
+        require(
+            [self.learning_rate, self.subsample, self.colsample_bytree]
+                .iter()
+                .all(|&v| v > 0. && v <= 1.)
+                && [self.min_child_weight, self.reg_lambda, self.gamma]
+                    .iter()
+                    .all(|&v| v >= 0. && v.is_finite()),
+            "invalid learning, sampling or penalty parameter",
+        )
+    }
+}
+fn matrix(x: ArrayView2<f64>, width: usize) -> Result<()> {
+    require(
+        x.ncols() == width
+            && (1..=4096).contains(&width)
+            && x.nrows() > 0
+            && x.len() <= 16_000_000
+            && x.is_standard_layout()
+            && x.iter().all(|v| v.is_finite()),
+        "expected bounded, nonempty C-order finite matrix with fitted width",
+    )
+}
+fn pair<const B: bool>((x, y): Pair, width: usize) -> Result<()> {
+    matrix(x, width)?;
+    require(
+        x.nrows() == y.len()
+            && y.is_standard_layout()
+            && y.iter()
+                .all(|&v| v.is_finite() && (!B || v == 0. || v == 1.)),
+        "invalid target shape, layout or values",
+    )?;
+    require(
+        !B || (y.iter().any(|&v| v == 0.) && y.iter().any(|&v| v == 1.)),
+        "binary targets require both classes",
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct State {
+    version: u32,
+    objective: String,
+    config: Config,
+    width: usize,
+    base: f64,
+    histogram: OptimizedHistogramBuilder,
+    trees: Vec<OptimizedTreeShannon>,
+}
+impl State {
+    fn check<const B: bool>(&self) -> Result<()> {
+        self.config.validate()?;
+        let h = &self.histogram;
+        require(
+            self.version == 1
+                && self.objective == if B { "binary" } else { "mse" }
+                && self.base.is_finite()
+                && (1..=4096).contains(&self.width)
+                && h.max_bins == 32
+                && h.bin_convention == BinConvention::ConsistentLowerBound
+                && h.bin_edges.len() == self.width
+                && h.n_bins_per_feature.len() == self.width
+                && h.medians.len() == self.width
+                && h.medians.iter().all(|v| v.is_finite()),
+            "invalid schema or histogram",
+        )?;
+        for (edges, &n) in h.bin_edges.iter().zip(&h.n_bins_per_feature) {
+            // Historical 32-bin quantiles include both endpoints.
+            require(
+                (1..=33).contains(&n)
+                    && n == edges.len()
+                    && edges.iter().all(|v| v.is_finite())
+                    && edges.windows(2).all(|p| p[0] < p[1]),
+                "invalid edges",
+            )?;
+        }
+        require(
+            !self.trees.is_empty()
+                && self.trees.len() <= self.config.n_estimators
+                && self
+                    .trees
+                    .iter()
+                    .all(|t| t.validate_release(self.config.max_depth, &h.n_bins_per_feature)),
+            "invalid fitted tree",
+        )
+    }
+}
+
+pub struct Model<const B: bool> {
+    config: Config,
+    state: Option<State>,
+}
+impl<const B: bool> Model<B> {
+    pub fn new(config: Config) -> Result<Self> {
+        config.validate()?;
+        Ok(Self {
+            config,
+            state: None,
+        })
+    }
+    pub fn fit<'a>(
+        &mut self,
+        x: ArrayView2<'a, f64>,
+        y: ArrayView1<'a, f64>,
+        validation: Option<Pair<'a>>,
+        verbose: bool,
+    ) -> Result<()> {
+        let c = &self.config;
+        c.validate()?;
+        pair::<B>((x, y), x.ncols())?;
+        if let Some(v) = validation {
+            pair::<B>(v, x.ncols())?;
+        }
+        require(
+            c.n_estimators * x.ncols() <= 2_000_000,
+            "feature index capacity exceeded",
+        )?;
+        macro_rules! train {
+            ($m:ident) => {{
+                $m.n_estimators = c.n_estimators;
+                $m.learning_rate = c.learning_rate;
+                $m.max_depth = c.max_depth;
+                $m.min_samples_split = c.min_samples_split;
+                $m.min_child_weight = c.min_child_weight;
+                $m.reg_lambda = c.reg_lambda;
+                $m.gamma = c.gamma;
+                $m.subsample = c.subsample;
+                $m.colsample_bytree = c.colsample_bytree;
+                $m.fit(x, y, validation, verbose)?;
+                (
+                    $m.base_score,
+                    $m.histogram_builder.ok_or("missing histogram")?,
+                    $m.trees,
+                )
+            }};
+        }
+        let (base, histogram, trees) = if B {
+            let mut m = OptimizedPKBoostShannon::new();
+            m.scale_pos_weight = c.scale_pos_weight;
+            m.random_seed = c.random_seed;
+            train!(m)
+        } else {
+            let mut m = PKBoostRegressor::new();
+            if let Some(seed) = c.random_seed {
+                m.random_seed = seed;
+            }
+            train!(m)
+        };
+        let state = State {
+            version: 1,
+            objective: if B { "binary" } else { "mse" }.into(),
+            config: c.clone(),
+            width: x.ncols(),
+            base,
+            histogram,
+            trees,
+        };
+        state.check::<B>()?;
+        self.state = Some(state);
+        Ok(())
+    }
+    fn fitted(&self) -> Result<&State> {
+        self.state.as_ref().ok_or_else(|| "not fitted".into())
+    }
+    fn response(&self, x: ArrayView2<f64>) -> Result<Array1<f64>> {
+        let s = self.fitted()?;
+        matrix(x, s.width)?;
+        let bins = s.histogram.transform_transposed_u8(x);
+        let mut values = vec![s.base; x.nrows()];
+        for t in &s.trees {
+            for (i, v) in values.iter_mut().enumerate() {
+                *v += self.config.learning_rate * t.predict_from_transposed(&bins, i);
+            }
+        }
+        require(values.iter().all(|v| v.is_finite()), "nonfinite prediction")?;
+        Ok(Array1::from(if B {
+            OptimizedShannonLoss::new().sigmoid(&values)
+        } else {
+            values
+        }))
+    }
+}
+impl Binary {
+    pub fn predict_proba(&self, x: ArrayView2<f64>) -> Result<Array1<f64>> {
+        self.response(x)
+    }
+    pub fn predict(&self, x: ArrayView2<f64>) -> Result<Array1<i32>> {
+        Ok(self.response(x)?.mapv(|p| i32::from(p >= 0.5)))
+    }
+}
+impl Mse {
+    pub fn predict(&self, x: ArrayView2<f64>) -> Result<Array1<f64>> {
+        self.response(x)
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+    use ndarray::array;
+    fn config() -> Config {
+        Config {
+            n_estimators: 3,
+            learning_rate: 0.05,
+            max_depth: 2,
+            min_samples_split: 2,
+            min_child_weight: 0.1,
+            reg_lambda: 1.,
+            gamma: 0.,
+            subsample: 1.,
+            colsample_bytree: 1.,
+            scale_pos_weight: 1.,
+            random_seed: Some(42),
+        }
+    }
+    #[test]
+    fn unit_and_capacity() {
+        for w in [0., 3., f64::NAN, f64::INFINITY] {
+            assert!(Binary::new(Config {
+                scale_pos_weight: w,
+                ..config()
+            })
+            .is_err());
+        }
+        assert!(Mse::new(Config {
+            max_depth: usize::MAX,
+            ..config()
+        })
+        .is_err());
+    }
+    #[test]
+    fn transaction() {
+        let x = array![[0.], [1.], [2.], [3.], [4.], [5.]];
+        let y = array![0., 0., 0., 1., 1., 1.];
+        let bad = array![0., 0., 0., 1., 1., 2.];
+        let mut m = Binary::new(config()).unwrap();
+        assert!(m.fit(x.view(), bad.view(), None, false).is_err());
+        assert!(m.predict(x.view()).is_err());
+        m.fit(x.view(), y.view(), None, false).unwrap();
+        let before = m.predict_proba(x.view()).unwrap();
+        assert!(m
+            .fit(x.view(), y.view(), Some((x.view(), bad.view())), false)
+            .is_err());
+        assert_eq!(before, m.predict_proba(x.view()).unwrap());
+        let mut r = Mse::new(config()).unwrap();
+        r.fit(x.view(), bad.view(), None, false).unwrap();
+        let before = r.predict(x.view()).unwrap();
+        r.fit(x.view(), bad.view(), None, false).unwrap();
+        assert_eq!(before, r.predict(x.view()).unwrap());
+    }
+}
