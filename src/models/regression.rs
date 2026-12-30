@@ -219,8 +219,12 @@ impl PKBoostRegressor {
             ));
         }
         let y_slice = y.as_slice().ok_or("y must be contiguous")?;
-        let valid_labels = |labels: &[f64]| labels.iter().all(|v| v.is_finite()
-            && (!matches!(self.loss_type, RegressionLossType::Poisson) || *v >= 0.0));
+        let valid_labels = |labels: &[f64]| {
+            labels.iter().all(|v| {
+                v.is_finite()
+                    && (!matches!(self.loss_type, RegressionLossType::Poisson) || *v >= 0.0)
+            })
+        };
         if !valid_labels(y_slice) {
             return Err("Targets must be finite (and nonnegative for Poisson)".into());
         }
@@ -239,9 +243,14 @@ impl PKBoostRegressor {
                     y_val.len()
                 ));
             }
-            let labels = y_val.as_slice().ok_or("validation labels must be contiguous")?;
+            let labels = y_val
+                .as_slice()
+                .ok_or("validation labels must be contiguous")?;
             if labels.is_empty() || !valid_labels(labels) {
-                return Err("Validation targets must be nonempty, finite (and nonnegative for Poisson)".into());
+                return Err(
+                    "Validation targets must be nonempty, finite (and nonnegative for Poisson)"
+                        .into(),
+                );
             }
         }
 
@@ -400,7 +409,9 @@ impl PKBoostRegressor {
             }
 
             self.trees.push(tree);
-            if stop { break; }
+            if stop {
+                break;
+            }
         }
 
         self.fitted = true;
@@ -446,7 +457,9 @@ impl PKBoostRegressor {
         }
         let (objective, huber_delta_bits) = match self.loss_type {
             RegressionLossType::MSE => (0, None),
-            RegressionLossType::Huber { .. } => (1, self.huber_loss.as_ref().map(|h| h.delta.to_bits())),
+            RegressionLossType::Huber { .. } => {
+                (1, self.huber_loss.as_ref().map(|h| h.delta.to_bits()))
+            }
             RegressionLossType::Poisson => (2, None),
         };
         serde_json::to_string(&InferenceImage {
@@ -466,7 +479,10 @@ impl PKBoostRegressor {
             return Err("Model not fitted".to_string());
         }
 
-        let hb = self.histogram_builder.as_ref().ok_or("Missing fitted histogram")?;
+        let hb = self
+            .histogram_builder
+            .as_ref()
+            .ok_or("Missing fitted histogram")?;
         if x.ncols() != hb.n_bins_per_feature.len() {
             return Err("Prediction feature count differs from training".into());
         }
@@ -487,7 +503,10 @@ impl PKBoostRegressor {
     pub fn predict(&self, x: ArrayView2<'_, f64>) -> Result<Array1<f64>, String> {
         let mut preds = self.predict_raw(x)?;
         if matches!(self.loss_type, RegressionLossType::Poisson) {
-            preds.as_slice_mut().unwrap().par_iter_mut()
+            preds
+                .as_slice_mut()
+                .unwrap()
+                .par_iter_mut()
                 .for_each(|p| *p = response_from_raw(self.loss_type, *p));
         }
         Ok(preds)
@@ -501,7 +520,10 @@ impl PKBoostRegressor {
             return Err("Model not fitted".to_string());
         }
 
-        let hb = self.histogram_builder.as_ref().ok_or("Missing fitted histogram")?;
+        let hb = self
+            .histogram_builder
+            .as_ref()
+            .ok_or("Missing fitted histogram")?;
         if x.ncols() != hb.n_bins_per_feature.len() {
             return Err("Prediction feature count differs from training".into());
         }
@@ -530,7 +552,9 @@ impl PKBoostRegressor {
             // The dispersion of stage predictions is heuristic, not a calibrated
             // distribution. Express it in the same response units as predict().
             if matches!(self.loss_type, RegressionLossType::Poisson) {
-                sample_preds.iter_mut().for_each(|p| *p = response_from_raw(self.loss_type, *p));
+                sample_preds
+                    .iter_mut()
+                    .for_each(|p| *p = response_from_raw(self.loss_type, *p));
             }
             let final_pred = *sample_preds.last().unwrap();
             predictions.push(final_pred);
@@ -556,18 +580,34 @@ impl PKBoostRegressor {
 
     /// Remove at most max_remove trees. Prefer highest dependency score;
     /// original insertion order breaks ties and is retained in surviving trees.
-    pub(crate) fn prune_trees_capped(&mut self, features: &[usize], threshold: f64, max_remove: usize) -> usize {
-        if max_remove == 0 || features.is_empty() { return 0; }
-        let mut candidates: Vec<(usize,f64)> = self.trees.iter().enumerate()
-            .map(|(i,t)| (i,t.feature_dependency_score(features)))
+    pub(crate) fn prune_trees_capped(
+        &mut self,
+        features: &[usize],
+        threshold: f64,
+        max_remove: usize,
+    ) -> usize {
+        if max_remove == 0 || features.is_empty() {
+            return 0;
+        }
+        let mut candidates: Vec<(usize, f64)> = self
+            .trees
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (i, t.feature_dependency_score(features)))
             .filter(|(_, score)| *score >= threshold)
             .collect();
-        candidates.sort_by(|(i,a),(j,b)| b.total_cmp(a).then(i.cmp(j)));
+        candidates.sort_by(|(i, a), (j, b)| b.total_cmp(a).then(i.cmp(j)));
         candidates.truncate(max_remove);
-        let mut remove = vec![false;self.trees.len()];
-        for (i,_) in &candidates { remove[*i]=true; }
-        let mut i=0;
-        self.trees.retain(|_| { let keep=!remove[i];i+=1;keep });
+        let mut remove = vec![false; self.trees.len()];
+        for (i, _) in &candidates {
+            remove[*i] = true;
+        }
+        let mut i = 0;
+        self.trees.retain(|_| {
+            let keep = !remove[i];
+            i += 1;
+            keep
+        });
         candidates.len()
     }
 
@@ -690,9 +730,14 @@ mod rng_migration_tests {
 
     #[test]
     fn seeded_regression_subsampling_is_repeatable() {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .unwrap();
         pool.install(|| {
-            let x = Array2::from_shape_fn((128, 4), |(i, j)| ((i * (j + 3) + j * 11) % 127) as f64 / 127.0);
+            let x = Array2::from_shape_fn((128, 4), |(i, j)| {
+                ((i * (j + 3) + j * 11) % 127) as f64 / 127.0
+            });
             let y = Array1::from_iter((0..128).map(|i| 2.0 * x[[i, 0]] + x[[i, 1]]));
             let fit = || {
                 let mut model = PKBoostRegressor::new();
@@ -719,9 +764,12 @@ mod rng_migration_tests {
 #[cfg(test)]
 mod phase8_ordinary_regression {
     use super::*;
-    use ndarray::{Array1,Array2};
+    use ndarray::{Array1, Array2};
 
-    fn constant_poisson(y_value: f64, trees: usize) -> (PKBoostRegressor, Array2<f64>, Array1<f64>) {
+    fn constant_poisson(
+        y_value: f64,
+        trees: usize,
+    ) -> (PKBoostRegressor, Array2<f64>, Array1<f64>) {
         let x = Array2::from_shape_fn((32, 1), |(i, _)| i as f64);
         let y = Array1::from_elem(32, y_value);
         let mut m = PKBoostRegressor::new().with_loss(RegressionLossType::Poisson);
@@ -746,41 +794,60 @@ mod phase8_ordinary_regression {
         m.fit(x.view(), y.view(), None, false).unwrap();
         let p = m.predict(x.view()).unwrap();
         let (u, dispersion) = m.predict_with_uncertainty(x.view()).unwrap();
-        for (a,b) in p.iter().zip(u.iter()) { assert!((a-b).abs() < 1e-12, "{a} != {b}"); }
+        for (a, b) in p.iter().zip(u.iter()) {
+            assert!((a - b).abs() < 1e-12, "{a} != {b}");
+        }
         assert!(dispersion.iter().all(|v| v.is_finite() && *v >= 0.0));
     }
 
     #[test]
     fn phase3_poisson_zero_targets_finite_near_zero() {
-        let (mut m,x,y) = constant_poisson(0.0, 2);
+        let (mut m, x, y) = constant_poisson(0.0, 2);
         m.fit(x.view(), y.view(), None, false).unwrap();
-        let p=m.predict(x.view()).unwrap();
+        let p = m.predict(x.view()).unwrap();
         assert!(p.iter().all(|v| v.is_finite() && *v > 0.0 && *v <= 1e-5));
     }
 
     #[test]
     fn phase3_short_validation_retains_best_response_prefix() {
         let x = Array2::from_shape_fn((128, 1), |(i, _)| i as f64);
-        let y = x.column(0).mapv(|v| if v < 64.0 {2.0} else {5.0});
+        let y = x.column(0).mapv(|v| if v < 64.0 { 2.0 } else { 5.0 });
         let xv = Array2::from_shape_fn((128, 1), |(i, _)| i as f64 + 0.5);
-        let yv = xv.column(0).mapv(|v| if v < 64.0 {2.0} else {5.0});
+        let yv = xv.column(0).mapv(|v| if v < 64.0 { 2.0 } else { 5.0 });
         let train = |trees: usize, validation: bool| {
             let mut m = PKBoostRegressor::new().with_loss(RegressionLossType::Poisson);
-            m.n_estimators=trees; m.max_depth=1; m.min_samples_split=4;
-            m.subsample=1.0; m.colsample_bytree=1.0;
-            m.fit(x.view(), y.view(), validation.then_some((xv.view(),yv.view())),false).unwrap();
+            m.n_estimators = trees;
+            m.max_depth = 1;
+            m.min_samples_split = 4;
+            m.subsample = 1.0;
+            m.colsample_bytree = 1.0;
+            m.fit(
+                x.view(),
+                y.view(),
+                validation.then_some((xv.view(), yv.view())),
+                false,
+            )
+            .unwrap();
             m
         };
-        let one = train(1,false);
-        let five = train(5,false);
-        let a=calculate_rmse(yv.as_slice().unwrap(),one.predict(xv.view()).unwrap().as_slice().unwrap());
-        let b=calculate_rmse(yv.as_slice().unwrap(),five.predict(xv.view()).unwrap().as_slice().unwrap());
-        assert!(b<a,"fixture must improve");
-        let selected=train(5,true);
-        assert_eq!(selected.trees.len(),5);
-        assert_eq!(selected.predict(x.view()).unwrap(),five.predict(x.view()).unwrap());
+        let one = train(1, false);
+        let five = train(5, false);
+        let a = calculate_rmse(
+            yv.as_slice().unwrap(),
+            one.predict(xv.view()).unwrap().as_slice().unwrap(),
+        );
+        let b = calculate_rmse(
+            yv.as_slice().unwrap(),
+            five.predict(xv.view()).unwrap().as_slice().unwrap(),
+        );
+        assert!(b < a, "fixture must improve");
+        let selected = train(5, true);
+        assert_eq!(selected.trees.len(), 5);
+        assert_eq!(
+            selected.predict(x.view()).unwrap(),
+            five.predict(x.view()).unwrap()
+        );
     }
-
 }
 
 #[cfg(test)]
@@ -789,40 +856,70 @@ mod phase81_cross_patch_regression {
     use ndarray::{Array1, Array2};
 
     fn fixture(offset: usize, n: usize, d: usize, reverse: bool) -> (Array2<f64>, Array1<f64>) {
-        let x = Array2::from_shape_fn((n,d), |(i,j)| {
+        let x = Array2::from_shape_fn((n, d), |(i, j)| {
             let t = i + offset;
-            let raw = ((t*t*(j+3)+t*(j+5)*37+(j+1)*11)%1009) as f64 / 1009.0;
-            if j == 2 { ((raw * 23.0).floor()-11.0)*2.0_f64.powi(-54) } else { raw }
+            let raw = ((t * t * (j + 3) + t * (j + 5) * 37 + (j + 1) * 11) % 1009) as f64 / 1009.0;
+            if j == 2 {
+                ((raw * 23.0).floor() - 11.0) * 2.0_f64.powi(-54)
+            } else {
+                raw
+            }
         });
         let y = Array1::from_shape_fn(n, |i| {
-            let response = 2.0+3.0*x[[i,0]]+0.75*x[[i,1]]+0.2*x[[i,0]]*x[[i,1]];
-            if reverse {9.0-response} else {response}
+            let response = 2.0 + 3.0 * x[[i, 0]] + 0.75 * x[[i, 1]] + 0.2 * x[[i, 0]] * x[[i, 1]];
+            if reverse {
+                9.0 - response
+            } else {
+                response
+            }
         });
-        (x,y)
+        (x, y)
     }
 
     fn setup(loss: RegressionLossType, n: usize, bins: usize) -> PKBoostRegressor {
-        let mut m=PKBoostRegressor::new().with_loss(loss);
-        m.n_estimators=n; m.max_depth=2; m.min_samples_split=6; m.min_child_weight=0.1;
-        m.reg_lambda=0.7; m.subsample=0.8; m.colsample_bytree=0.8; m.learning_rate=0.09;
-        m.random_seed=13571; m.histogram_bins=bins; m.early_stopping_rounds=100; m
+        let mut m = PKBoostRegressor::new().with_loss(loss);
+        m.n_estimators = n;
+        m.max_depth = 2;
+        m.min_samples_split = 6;
+        m.min_child_weight = 0.1;
+        m.reg_lambda = 0.7;
+        m.subsample = 0.8;
+        m.colsample_bytree = 0.8;
+        m.learning_rate = 0.09;
+        m.random_seed = 13571;
+        m.histogram_bins = bins;
+        m.early_stopping_rounds = 100;
+        m
     }
 
-    fn state(m: &PKBoostRegressor) -> (String,String,u64,usize,u64) {
-        (serde_json::to_string(&m.histogram_builder).unwrap(),
-         serde_json::to_string(&m.trees).unwrap(),m.base_score.to_bits(),m.best_iteration,m.best_score.to_bits())
+    fn state(m: &PKBoostRegressor) -> (String, String, u64, usize, u64) {
+        (
+            serde_json::to_string(&m.histogram_builder).unwrap(),
+            serde_json::to_string(&m.trees).unwrap(),
+            m.base_score.to_bits(),
+            m.best_iteration,
+            m.best_score.to_bits(),
+        )
     }
 
-    fn row_prefix_oracle(m: &PKBoostRegressor, row: ndarray::ArrayView1<'_,f64>) -> Vec<f64> {
-        let hb=m.histogram_builder.as_ref().unwrap();
-        let bins:Vec<i16>=row.iter().zip(&hb.bin_edges).map(|(v,edges)| {
-            edges.iter().position(|e| e>=v).unwrap_or(edges.len()-1) as i16
-        }).collect();
-        let response=|raw: f64| if matches!(m.loss_type,RegressionLossType::Poisson) {raw.exp().min(1e15)} else {raw};
-        let mut raw=m.base_score;
-        let mut p=vec![response(raw)];
+    fn row_prefix_oracle(m: &PKBoostRegressor, row: ndarray::ArrayView1<'_, f64>) -> Vec<f64> {
+        let hb = m.histogram_builder.as_ref().unwrap();
+        let bins: Vec<i16> = row
+            .iter()
+            .zip(&hb.bin_edges)
+            .map(|(v, edges)| edges.iter().position(|e| e >= v).unwrap_or(edges.len() - 1) as i16)
+            .collect();
+        let response = |raw: f64| {
+            if matches!(m.loss_type, RegressionLossType::Poisson) {
+                raw.exp().min(1e15)
+            } else {
+                raw
+            }
+        };
+        let mut raw = m.base_score;
+        let mut p = vec![response(raw)];
         for t in &m.trees {
-            raw += m.learning_rate*t.predict_single(&bins);
+            raw += m.learning_rate * t.predict_single(&bins);
             p.push(response(raw));
         }
         p
@@ -830,54 +927,93 @@ mod phase81_cross_patch_regression {
 
     #[test]
     fn phase81_all_objective_checkpoint_and_persisted_edge_refit() {
-        let (x,y)=fixture(300,160,3,false);
-        let (xv,yv)=fixture(700,91,3,false);
-        let (_,yv_reverse)=fixture(700,91,3,true);
-        let (x2,y2)=fixture(1200,211,2,false);
-        let (xv2,yv2)=fixture(1500,117,2,false);
-        for loss in [RegressionLossType::MSE,RegressionLossType::Huber{delta:0.75},RegressionLossType::Poisson] {
-            let mut options=vec![];
-            for n in [1usize,10,20,23] {
-                let mut m=setup(loss,n,11);
-                m.fit(x.view(),y.view(),None,false).unwrap();
-                let p=m.predict(xv.view()).unwrap();
-                options.push((n,m,p));
+        let (x, y) = fixture(300, 160, 3, false);
+        let (xv, yv) = fixture(700, 91, 3, false);
+        let (_, yv_reverse) = fixture(700, 91, 3, true);
+        let (x2, y2) = fixture(1200, 211, 2, false);
+        let (xv2, yv2) = fixture(1500, 117, 2, false);
+        for loss in [
+            RegressionLossType::MSE,
+            RegressionLossType::Huber { delta: 0.75 },
+            RegressionLossType::Poisson,
+        ] {
+            let mut options = vec![];
+            for n in [1usize, 10, 20, 23] {
+                let mut m = setup(loss, n, 11);
+                m.fit(x.view(), y.view(), None, false).unwrap();
+                let p = m.predict(xv.view()).unwrap();
+                options.push((n, m, p));
             }
-            for expected_labels in [&yv,&yv_reverse] {
-                let (chosen, expected, _) = options.iter().min_by(|a,b| {
-                    let rmse2=|p:&Array1<f64>|p.iter().zip(expected_labels.iter()).map(|(v,z)|(v-z).powi(2)).sum::<f64>()/(p.len() as f64);
-                    rmse2(&a.2).total_cmp(&rmse2(&b.2))
-                }).unwrap();
-                let mut selected=setup(loss,23,11);
-                selected.fit(x.view(),y.view(),Some((xv.view(),expected_labels.view())),false).unwrap();
+            for expected_labels in [&yv, &yv_reverse] {
+                let (chosen, expected, _) = options
+                    .iter()
+                    .min_by(|a, b| {
+                        let rmse2 = |p: &Array1<f64>| {
+                            p.iter()
+                                .zip(expected_labels.iter())
+                                .map(|(v, z)| (v - z).powi(2))
+                                .sum::<f64>()
+                                / (p.len() as f64)
+                        };
+                        rmse2(&a.2).total_cmp(&rmse2(&b.2))
+                    })
+                    .unwrap();
+                let mut selected = setup(loss, 23, 11);
+                selected
+                    .fit(
+                        x.view(),
+                        y.view(),
+                        Some((xv.view(), expected_labels.view())),
+                        false,
+                    )
+                    .unwrap();
                 assert_eq!(selected.trees.len(), *chosen);
-                assert_eq!(selected.best_iteration+1,*chosen);
-                assert_eq!(serde_json::to_string(&selected.trees).unwrap(),serde_json::to_string(&expected.trees).unwrap());
-                assert_eq!(selected.predict(xv.view()).unwrap(),expected.predict(xv.view()).unwrap());
-                let p=selected.predict(xv.view()).unwrap();
-                let (u,disp)=selected.predict_with_uncertainty(xv.view()).unwrap();
-                assert_eq!(u,p);
-                for (i,row) in xv.rows().into_iter().enumerate() {
-                    let stages=row_prefix_oracle(&selected,row);
-                    assert_eq!(*stages.last().unwrap(),p[i]);
+                assert_eq!(selected.best_iteration + 1, *chosen);
+                assert_eq!(
+                    serde_json::to_string(&selected.trees).unwrap(),
+                    serde_json::to_string(&expected.trees).unwrap()
+                );
+                assert_eq!(
+                    selected.predict(xv.view()).unwrap(),
+                    expected.predict(xv.view()).unwrap()
+                );
+                let p = selected.predict(xv.view()).unwrap();
+                let (u, disp) = selected.predict_with_uncertainty(xv.view()).unwrap();
+                assert_eq!(u, p);
+                for (i, row) in xv.rows().into_iter().enumerate() {
+                    let stages = row_prefix_oracle(&selected, row);
+                    assert_eq!(*stages.last().unwrap(), p[i]);
                     // Independent E[(X-mean)^2]=E[X^2]-E[X]^2 reference in ordinary numerical domain.
-                    let mean=stages.iter().sum::<f64>()/stages.len() as f64;
-                    let var=(stages.iter().map(|s|s*s).sum::<f64>()/stages.len() as f64-mean*mean).max(0.0);
-                    assert!((disp[i]-var.sqrt()).abs()<5e-7);
+                    let mean = stages.iter().sum::<f64>() / stages.len() as f64;
+                    let var = (stages.iter().map(|s| s * s).sum::<f64>() / stages.len() as f64
+                        - mean * mean)
+                        .max(0.0);
+                    assert!((disp[i] - var.sqrt()).abs() < 5e-7);
                 }
                 // Persist *genuine* histogram and fitted tree components. There is no whole
                 // Rust PKBoostRegressor serialization API in this revision.
-                let hb:OptimizedHistogramBuilder=serde_json::from_str(&serde_json::to_string(selected.histogram_builder.as_ref().unwrap()).unwrap()).unwrap();
-                let trees:Vec<OptimizedTreeShannon>=serde_json::from_str(&serde_json::to_string(&selected.trees).unwrap()).unwrap();
-                selected.histogram_builder=Some(hb);
-                selected.trees=trees;
-                assert_eq!(selected.predict(xv.view()).unwrap(),p);
+                let hb: OptimizedHistogramBuilder = serde_json::from_str(
+                    &serde_json::to_string(selected.histogram_builder.as_ref().unwrap()).unwrap(),
+                )
+                .unwrap();
+                let trees: Vec<OptimizedTreeShannon> =
+                    serde_json::from_str(&serde_json::to_string(&selected.trees).unwrap()).unwrap();
+                selected.histogram_builder = Some(hb);
+                selected.trees = trees;
+                assert_eq!(selected.predict(xv.view()).unwrap(), p);
 
-                let mut fresh=setup(loss,23,11);
-                fresh.fit(x2.view(),y2.view(),Some((xv2.view(),yv2.view())),false).unwrap();
-                selected.fit(x2.view(),y2.view(),Some((xv2.view(),yv2.view())),false).unwrap();
-                assert_eq!(state(&selected),state(&fresh));
-                assert_eq!(selected.predict(xv2.view()).unwrap(),fresh.predict(xv2.view()).unwrap());
+                let mut fresh = setup(loss, 23, 11);
+                fresh
+                    .fit(x2.view(), y2.view(), Some((xv2.view(), yv2.view())), false)
+                    .unwrap();
+                selected
+                    .fit(x2.view(), y2.view(), Some((xv2.view(), yv2.view())), false)
+                    .unwrap();
+                assert_eq!(state(&selected), state(&fresh));
+                assert_eq!(
+                    selected.predict(xv2.view()).unwrap(),
+                    fresh.predict(xv2.view()).unwrap()
+                );
                 println!("phase81 checkpoint selected {} of 23; ordinary component persistence and refit pass",chosen);
             }
         }
@@ -887,28 +1023,41 @@ mod phase81_cross_patch_regression {
 #[cfg(test)]
 mod phase82_n021_regression_cadence {
     use super::*;
-    use ndarray::{Array1,Array2};
+    use ndarray::{Array1, Array2};
     #[test]
     fn homogeneous_regression_objectives_stop_at_evaluated_prefix() {
-        let x=Array2::from_shape_fn((32,1),|(i,_)|i as f64);
-        let v=x.mapv(|t|t+0.25);
-        let y=Array1::from_elem(32,4.);
-        let z=Array1::from_elem(32,4.);
-        for objective in [RegressionLossType::MSE,RegressionLossType::Huber{delta:1.},RegressionLossType::Poisson] {
-            let setup=|n:usize,p:usize|{
-                let mut m=PKBoostRegressor::new().with_loss(objective);
-                m.n_estimators=n;m.early_stopping_rounds=p;m.learning_rate=0.25;
-                m.max_depth=1;m.min_samples_split=4;m.min_child_weight=0.1;
-                m.subsample=1.;m.colsample_bytree=1.;m.random_seed=1831;m
+        let x = Array2::from_shape_fn((32, 1), |(i, _)| i as f64);
+        let v = x.mapv(|t| t + 0.25);
+        let y = Array1::from_elem(32, 4.);
+        let z = Array1::from_elem(32, 4.);
+        for objective in [
+            RegressionLossType::MSE,
+            RegressionLossType::Huber { delta: 1. },
+            RegressionLossType::Poisson,
+        ] {
+            let setup = |n: usize, p: usize| {
+                let mut m = PKBoostRegressor::new().with_loss(objective);
+                m.n_estimators = n;
+                m.early_stopping_rounds = p;
+                m.learning_rate = 0.25;
+                m.max_depth = 1;
+                m.min_samples_split = 4;
+                m.min_child_weight = 0.1;
+                m.subsample = 1.;
+                m.colsample_bytree = 1.;
+                m.random_seed = 1831;
+                m
             };
-            let mut one=setup(1,100);one.fit(x.view(),y.view(),None,false).unwrap();
-            let expected=one.predict(v.view()).unwrap();
-            for n in [1,5,10,11,120] {
-                let mut m=setup(n,3);
-                m.fit(x.view(),y.view(),Some((v.view(),z.view())),false).unwrap();
-                assert_eq!(m.trees.len(),1);
-                assert_eq!(m.best_iteration,0);
-                assert_eq!(m.predict(v.view()).unwrap(),expected);
+            let mut one = setup(1, 100);
+            one.fit(x.view(), y.view(), None, false).unwrap();
+            let expected = one.predict(v.view()).unwrap();
+            for n in [1, 5, 10, 11, 120] {
+                let mut m = setup(n, 3);
+                m.fit(x.view(), y.view(), Some((v.view(), z.view())), false)
+                    .unwrap();
+                assert_eq!(m.trees.len(), 1);
+                assert_eq!(m.best_iteration, 0);
+                assert_eq!(m.predict(v.view()).unwrap(), expected);
                 println!("{objective:?} budget {n} selected 1");
             }
         }

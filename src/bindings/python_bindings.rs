@@ -135,7 +135,9 @@ impl PKBoostClassifier {
         let x_arr = to_readonly_array2(py, x)?;
         let y_arr = to_readonly_array1(py, y)?;
         if x_val.is_some() != y_val.is_some() {
-            return Err(PyValueError::new_err("x_val and y_val must be provided together"));
+            return Err(PyValueError::new_err(
+                "x_val and y_val must be provided together",
+            ));
         }
         let x_val_arr = x_val.map(|xv| to_readonly_array2(py, xv)).transpose()?;
         let y_val_arr = y_val.map(|yv| to_readonly_array1(py, yv)).transpose()?;
@@ -154,7 +156,9 @@ impl PKBoostClassifier {
         // Reject complete-empty explicit validation before auto initialization.
         if let Some((xv, yv)) = eval_set {
             if xv.nrows() == 0 && yv.is_empty() {
-                return Err(PyValueError::new_err("Explicit validation data must be nonempty"));
+                return Err(PyValueError::new_err(
+                    "Explicit validation data must be nonempty",
+                ));
             }
         }
 
@@ -389,7 +393,9 @@ impl PKBoostAdaptive {
         let x_arr = to_readonly_array2(py, x)?;
         let y_arr = to_readonly_array1(py, y)?;
         if x_val.is_some() != y_val.is_some() {
-            return Err(PyValueError::new_err("x_val and y_val must be provided together"));
+            return Err(PyValueError::new_err(
+                "x_val and y_val must be provided together",
+            ));
         }
         let x_val_arr = x_val.map(|xv| to_readonly_array2(py, xv)).transpose()?;
         let y_val_arr = y_val.map(|yv| to_readonly_array1(py, yv)).transpose()?;
@@ -578,7 +584,9 @@ impl PKBoostRegressorPy {
         let x_arr = to_readonly_array2(py, x)?;
         let y_arr = to_readonly_array1(py, y)?;
         if x_val.is_some() != y_val.is_some() {
-            return Err(PyValueError::new_err("x_val and y_val must be provided together"));
+            return Err(PyValueError::new_err(
+                "x_val and y_val must be provided together",
+            ));
         }
         let x_val_arr = x_val.map(|xv| to_readonly_array2(py, xv)).transpose()?;
         let y_val_arr = y_val.map(|yv| to_readonly_array1(py, yv)).transpose()?;
@@ -593,10 +601,14 @@ impl PKBoostRegressorPy {
 
         // Auto configuration depends on this fit's targets and dimensions.
         // Publish the replacement only after all training succeeds.
-        if y_view.is_empty() || y_view.len() != x_view.nrows()
-            || x_view.ncols() == 0 || !y_view.iter().all(|v| v.is_finite())
+        if y_view.is_empty()
+            || y_view.len() != x_view.nrows()
+            || x_view.ncols() == 0
+            || !y_view.iter().all(|v| v.is_finite())
         {
-            return Err(PyValueError::new_err("Expected nonempty X and one finite target per row"));
+            return Err(PyValueError::new_err(
+                "Expected nonempty X and one finite target per row",
+            ));
         }
         let mut candidate = PKBoostRegressor::auto(x_view, y_view);
         candidate
@@ -664,7 +676,9 @@ impl PKBoostMultiClassPy {
         let x_arr = to_readonly_array2(py, x)?;
         let y_arr = to_readonly_array1(py, y)?;
         if x_val.is_some() != y_val.is_some() {
-            return Err(PyValueError::new_err("x_val and y_val must be provided together"));
+            return Err(PyValueError::new_err(
+                "x_val and y_val must be provided together",
+            ));
         }
         let x_val_arr = x_val.map(|xv| to_readonly_array2(py, xv)).transpose()?;
         let y_val_arr = y_val.map(|yv| to_readonly_array1(py, yv)).transpose()?;

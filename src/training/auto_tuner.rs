@@ -146,7 +146,11 @@ pub fn auto_tune_principled(
 
     // MIN CHILD WEIGHT: Prevent overfitting on rare samples
     let pos_samples = n_samples as f64 * pos_ratio;
-    let pos_samples = if pos_samples.is_nan() { 0.0 } else { pos_samples };
+    let pos_samples = if pos_samples.is_nan() {
+        0.0
+    } else {
+        pos_samples
+    };
     model.min_child_weight = match imbalance_level {
         "extreme" => (pos_samples * 0.02).clamp(2.0, 10.0),
         "high" => (pos_samples * 0.01).clamp(1.5, 8.0),

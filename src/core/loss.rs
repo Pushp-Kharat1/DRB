@@ -219,10 +219,11 @@ mod phase3_oneclass_finite {
     use super::*;
     #[test]
     fn finite_symmetric_oneclass_intercepts() {
-        let loss=OptimizedShannonLoss::new();
-        let a=loss.init_score(&[0.0; 32]); let b=loss.init_score(&[1.0;32]);
+        let loss = OptimizedShannonLoss::new();
+        let a = loss.init_score(&[0.0; 32]);
+        let b = loss.init_score(&[1.0; 32]);
         assert!(a.is_finite() && b.is_finite());
-        assert!((a+b).abs() < 1e-14);
-        assert_eq!(loss.init_score(&[0.0,1.0]),0.0);
+        assert!((a + b).abs() < 1e-14);
+        assert_eq!(loss.init_score(&[0.0, 1.0]), 0.0);
     }
 }

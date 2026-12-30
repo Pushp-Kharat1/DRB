@@ -659,8 +659,7 @@ fn audit_checkpoint(d: &CheckpointData) -> Result<(), DurableError> {
                 incumbent_fit = Some(fit.clone());
             }
             LedgerKind::RefitFailed { fit } => {
-                if active.is_some() || !fit_valid(fit, at, &observed) || refits > cfg.attempts
-                {
+                if active.is_some() || !fit_valid(fit, at, &observed) || refits > cfg.attempts {
                     return Err(DurableError::State);
                 }
                 refits += 1;

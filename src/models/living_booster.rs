@@ -606,20 +606,33 @@ mod m005_legacy_abstention {
     use super::*;
     #[test]
     fn timestamp_free_classifier_monitor_retains_incumbent_and_refit_resets_epoch() {
-        let x=Array2::from_shape_fn((128,2),|(i,j)|if j==0{i as f64}else{(i%2) as f64});
-        let y=x.column(1).to_owned();let mut m=AdversarialLivingBooster::new(x.view(),y.view());
-        m.primary.n_estimators=3;m.primary.max_depth=2;m.primary.min_samples_split=2;
-        m.primary.subsample=1.;m.primary.colsample_bytree=1.;m.primary.random_seed=Some(42);
-        m.fit_initial(x.view(),y.view(),None,false).unwrap();
-        let before=m.predict_proba(x.view()).unwrap();let bytes=serde_json::to_vec(&m.primary).unwrap();
-        m.state=SystemState::Metamorphosis;m.observe_batch(x.view(),y.view(),false).unwrap();
-        assert_eq!(m.get_state(),SystemState::Normal);assert_eq!(m.get_metamorphosis_count(),0);
-        assert_eq!(m.predict_proba(x.view()).unwrap(),before);
-        assert_eq!(serde_json::to_vec(&m.primary).unwrap(),bytes);
-        let recovered:OptimizedPKBoostShannon=serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(recovered.predict_proba(x.view()).unwrap(),before);
-        assert!(!m.recent_x.is_empty());m.fit_initial(x.view(),y.view(),None,false).unwrap();
-        assert!(m.recent_x.is_empty()&&m.recent_y.is_empty()&&m.recent_pr_aucs.is_empty());
-        assert_eq!(m.observations_count,0);assert_eq!(m.baseline_pr_auc,0.);
+        let x = Array2::from_shape_fn(
+            (128, 2),
+            |(i, j)| if j == 0 { i as f64 } else { (i % 2) as f64 },
+        );
+        let y = x.column(1).to_owned();
+        let mut m = AdversarialLivingBooster::new(x.view(), y.view());
+        m.primary.n_estimators = 3;
+        m.primary.max_depth = 2;
+        m.primary.min_samples_split = 2;
+        m.primary.subsample = 1.;
+        m.primary.colsample_bytree = 1.;
+        m.primary.random_seed = Some(42);
+        m.fit_initial(x.view(), y.view(), None, false).unwrap();
+        let before = m.predict_proba(x.view()).unwrap();
+        let bytes = serde_json::to_vec(&m.primary).unwrap();
+        m.state = SystemState::Metamorphosis;
+        m.observe_batch(x.view(), y.view(), false).unwrap();
+        assert_eq!(m.get_state(), SystemState::Normal);
+        assert_eq!(m.get_metamorphosis_count(), 0);
+        assert_eq!(m.predict_proba(x.view()).unwrap(), before);
+        assert_eq!(serde_json::to_vec(&m.primary).unwrap(), bytes);
+        let recovered: OptimizedPKBoostShannon = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(recovered.predict_proba(x.view()).unwrap(), before);
+        assert!(!m.recent_x.is_empty());
+        m.fit_initial(x.view(), y.view(), None, false).unwrap();
+        assert!(m.recent_x.is_empty() && m.recent_y.is_empty() && m.recent_pr_aucs.is_empty());
+        assert_eq!(m.observations_count, 0);
+        assert_eq!(m.baseline_pr_auc, 0.);
     }
 }

@@ -177,7 +177,11 @@ impl PartitionedClassifier {
                     .map(StdRng::seed_from_u64)
                     .unwrap_or_else(rand::make_rng::<StdRng>);
                 self.centroids = (0..self.config.n_partitions)
-                    .map(|_| (0..n_features).map(|_| rng.random_range(-1.0..1.0)).collect())
+                    .map(|_| {
+                        (0..n_features)
+                            .map(|_| rng.random_range(-1.0..1.0))
+                            .collect()
+                    })
                     .collect();
             }
         }
@@ -625,62 +629,95 @@ mod phase83_partition_epoch {
     use super::*;
     use ndarray::s;
 
-    fn fixture()->(Array2<f64>,Array1<f64>,Array1<f64>) {
-        let x=Array2::from_shape_fn((64,2),|(i,j)|((i*(j+3)+j)%67) as f64/67.);
-        let train=Array1::zeros(64);
-        let observed=Array1::from_shape_fn(64,|i|(i%2) as f64);
-        (x,train,observed)
+    fn fixture() -> (Array2<f64>, Array1<f64>, Array1<f64>) {
+        let x = Array2::from_shape_fn((64, 2), |(i, j)| ((i * (j + 3) + j) % 67) as f64 / 67.);
+        let train = Array1::zeros(64);
+        let observed = Array1::from_shape_fn(64, |i| (i % 2) as f64);
+        (x, train, observed)
     }
 
-    fn setup()->PartitionedClassifier {
-        let mut m=PartitionedClassifierBuilder::new().n_partitions(1)
-            .specialist_estimators(2).specialist_max_depth(1).task_type(TaskType::Binary).build();
+    fn setup() -> PartitionedClassifier {
+        let mut m = PartitionedClassifierBuilder::new()
+            .n_partitions(1)
+            .specialist_estimators(2)
+            .specialist_max_depth(1)
+            .task_type(TaskType::Binary)
+            .build();
         m.set_random_seed(1831);
         m
     }
-    fn initialize_and_monitor(m:&mut PartitionedClassifier,x:&Array2<f64>,y:&Array1<f64>,z:&Array1<f64>) {
-        m.partition_data(x.view(),y.view(),false);
-        m.train_specialists_with_validation(x.view(),y.view(),Some((x.view(),z.view())),false).unwrap();
-        let _=m.observe_batch(x.view(),z.view());
-        assert_eq!(m.partition_sample_counts,vec![64]);
-        assert_eq!(m.specialist_weights,vec![0.5]);
-        assert_eq!(m.partition_baseline_error,vec![0.5]);
-        assert_eq!(m.partition_error_ema,vec![0.5]);
+    fn initialize_and_monitor(
+        m: &mut PartitionedClassifier,
+        x: &Array2<f64>,
+        y: &Array1<f64>,
+        z: &Array1<f64>,
+    ) {
+        m.partition_data(x.view(), y.view(), false);
+        m.train_specialists_with_validation(x.view(), y.view(), Some((x.view(), z.view())), false)
+            .unwrap();
+        let _ = m.observe_batch(x.view(), z.view());
+        assert_eq!(m.partition_sample_counts, vec![64]);
+        assert_eq!(m.specialist_weights, vec![0.5]);
+        assert_eq!(m.partition_baseline_error, vec![0.5]);
+        assert_eq!(m.partition_error_ema, vec![0.5]);
     }
-    fn state(m:&PartitionedClassifier)->(Vec<usize>,Vec<f64>,Vec<f64>,Vec<f64>) {
-        (m.partition_sample_counts.clone(),m.specialist_weights.clone(),m.partition_baseline_error.clone(),m.partition_error_ema.clone())
+    fn state(m: &PartitionedClassifier) -> (Vec<usize>, Vec<f64>, Vec<f64>, Vec<f64>) {
+        (
+            m.partition_sample_counts.clone(),
+            m.specialist_weights.clone(),
+            m.partition_baseline_error.clone(),
+            m.partition_error_ema.clone(),
+        )
     }
     #[test]
     fn no_validation_refit_resets_monitor_epoch() {
-        let (x,y,z)=fixture();
-        let mut reused=setup();
-        initialize_and_monitor(&mut reused,&x,&y,&z);
-        reused.train_specialists(x.view(),y.view(),false).unwrap();
-        let mut fresh=setup();fresh.partition_data(x.view(),y.view(),false);
-        fresh.train_specialists(x.view(),y.view(),false).unwrap();
-        println!("refit {:?}; fresh {:?}",state(&reused),state(&fresh));
-        assert_eq!(state(&reused),state(&fresh));
-        assert_eq!(reused.partition_sample_counts,vec![0]);
-        assert_eq!(reused.specialist_weights,vec![1.]);
-        assert!(reused.predict_proba(x.view()).unwrap().iter().all(|v|v.is_finite()));
-        let _=reused.observe_batch(x.view(),z.view());
-        assert_eq!(reused.partition_sample_counts,vec![64]);
+        let (x, y, z) = fixture();
+        let mut reused = setup();
+        initialize_and_monitor(&mut reused, &x, &y, &z);
+        reused.train_specialists(x.view(), y.view(), false).unwrap();
+        let mut fresh = setup();
+        fresh.partition_data(x.view(), y.view(), false);
+        fresh.train_specialists(x.view(), y.view(), false).unwrap();
+        println!("refit {:?}; fresh {:?}", state(&reused), state(&fresh));
+        assert_eq!(state(&reused), state(&fresh));
+        assert_eq!(reused.partition_sample_counts, vec![0]);
+        assert_eq!(reused.specialist_weights, vec![1.]);
+        assert!(reused
+            .predict_proba(x.view())
+            .unwrap()
+            .iter()
+            .all(|v| v.is_finite()));
+        let _ = reused.observe_batch(x.view(), z.view());
+        assert_eq!(reused.partition_sample_counts, vec![64]);
     }
 
     #[test]
     fn sparse_validation_refit_does_not_retain_old_calibration() {
-        let (x,y,z)=fixture();
-        let mut reused=setup();
-        initialize_and_monitor(&mut reused,&x,&y,&z);
-        let tiny=Some((x.slice(s![..3,..]),y.slice(s![..3])));
-        reused.train_specialists_with_validation(x.view(),y.view(),tiny,false).unwrap();
-        let mut fresh=setup();fresh.partition_data(x.view(),y.view(),false);
-        fresh.train_specialists_with_validation(x.view(),y.view(),tiny,false).unwrap();
-        println!("sparse refit {:?}; fresh {:?}",state(&reused),state(&fresh));
-        assert_eq!(state(&reused),state(&fresh));
+        let (x, y, z) = fixture();
+        let mut reused = setup();
+        initialize_and_monitor(&mut reused, &x, &y, &z);
+        let tiny = Some((x.slice(s![..3, ..]), y.slice(s![..3])));
+        reused
+            .train_specialists_with_validation(x.view(), y.view(), tiny, false)
+            .unwrap();
+        let mut fresh = setup();
+        fresh.partition_data(x.view(), y.view(), false);
+        fresh
+            .train_specialists_with_validation(x.view(), y.view(), tiny, false)
+            .unwrap();
+        println!(
+            "sparse refit {:?}; fresh {:?}",
+            state(&reused),
+            state(&fresh)
+        );
+        assert_eq!(state(&reused), state(&fresh));
         // No >5 validation rows, so neither model can claim calibration.
-        assert_eq!(state(&reused),(vec![0],vec![1.],vec![0.],vec![0.]));
-        assert!(reused.predict_proba(x.view()).unwrap().iter().all(|v|v.is_finite()));
+        assert_eq!(state(&reused), (vec![0], vec![1.], vec![0.], vec![0.]));
+        assert!(reused
+            .predict_proba(x.view())
+            .unwrap()
+            .iter()
+            .all(|v| v.is_finite()));
     }
 }
 
@@ -690,24 +727,44 @@ mod phase83_partition_refit_failure_transaction {
     use ndarray::s;
     #[test]
     fn insufficient_training_support_preserves_committed_specialist_and_monitor() {
-        let x=Array2::from_shape_fn((64,2),|(i,j)|((i*(j+2)+j)%67) as f64/67.);
-        let y=Array1::zeros(64);
-        let z=Array1::from_shape_fn(64,|i|(i%2) as f64);
-        let mut m=PartitionedClassifierBuilder::new().n_partitions(1)
-            .specialist_estimators(2).specialist_max_depth(1).task_type(TaskType::Binary).build();
+        let x = Array2::from_shape_fn((64, 2), |(i, j)| ((i * (j + 2) + j) % 67) as f64 / 67.);
+        let y = Array1::zeros(64);
+        let z = Array1::from_shape_fn(64, |i| (i % 2) as f64);
+        let mut m = PartitionedClassifierBuilder::new()
+            .n_partitions(1)
+            .specialist_estimators(2)
+            .specialist_max_depth(1)
+            .task_type(TaskType::Binary)
+            .build();
         m.set_random_seed(17);
-        m.partition_data(x.view(),y.view(),false);
-        m.train_specialists_with_validation(x.view(),y.view(),Some((x.view(),z.view())),false).unwrap();
-        let _=m.observe_batch(x.view(),z.view());
-        let snapshot=(m.partition_sample_counts.clone(),m.specialist_weights.clone(),m.partition_baseline_error.clone(),m.partition_error_ema.clone());
-        let before=serde_json::to_string(&m.specialists).unwrap();
-        let predictions=m.predict_proba(x.view()).unwrap();
+        m.partition_data(x.view(), y.view(), false);
+        m.train_specialists_with_validation(x.view(), y.view(), Some((x.view(), z.view())), false)
+            .unwrap();
+        let _ = m.observe_batch(x.view(), z.view());
+        let snapshot = (
+            m.partition_sample_counts.clone(),
+            m.specialist_weights.clone(),
+            m.partition_baseline_error.clone(),
+            m.partition_error_ema.clone(),
+        );
+        let before = serde_json::to_string(&m.specialists).unwrap();
+        let predictions = m.predict_proba(x.view()).unwrap();
         // A valid nonempty cohort with explicitly insufficient support for the
         // specialist learner must return the ordinary minimum-support error.
-        let err=m.train_specialists(x.slice(s![..7,..]),y.slice(s![..7]),false).unwrap_err();
+        let err = m
+            .train_specialists(x.slice(s![..7, ..]), y.slice(s![..7]), false)
+            .unwrap_err();
         assert!(err.contains("insufficient data"));
-        assert_eq!((m.partition_sample_counts.clone(),m.specialist_weights.clone(),m.partition_baseline_error.clone(),m.partition_error_ema.clone()),snapshot);
-        assert_eq!(serde_json::to_string(&m.specialists).unwrap(),before);
-        assert_eq!(m.predict_proba(x.view()).unwrap(),predictions);
+        assert_eq!(
+            (
+                m.partition_sample_counts.clone(),
+                m.specialist_weights.clone(),
+                m.partition_baseline_error.clone(),
+                m.partition_error_ema.clone()
+            ),
+            snapshot
+        );
+        assert_eq!(serde_json::to_string(&m.specialists).unwrap(), before);
+        assert_eq!(m.predict_proba(x.view()).unwrap(), predictions);
     }
 }

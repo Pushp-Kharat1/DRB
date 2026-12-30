@@ -235,12 +235,6 @@ pub mod adaptive_parallel;
 #[path = "runtime/adaptive_parallel.rs"]
 mod adaptive_parallel;
 #[cfg(not(feature = "restricted"))]
-#[path = "runtime/prospective_gate.rs"]
-pub mod prospective_gate;
-#[cfg(all(feature = "restricted", test))]
-#[path = "runtime/prospective_gate.rs"]
-mod prospective_gate;
-#[cfg(not(feature = "restricted"))]
 #[path = "models/adversarial.rs"]
 pub mod adversarial;
 #[cfg(all(feature = "restricted", test))]
@@ -274,6 +268,12 @@ mod entropy_table;
 mod histogram_avx;
 #[path = "kernels/histogram_scalar.rs"]
 mod histogram_scalar;
+#[cfg(not(feature = "restricted"))]
+#[path = "runtime/prospective_gate.rs"]
+pub mod prospective_gate;
+#[cfg(all(feature = "restricted", test))]
+#[path = "runtime/prospective_gate.rs"]
+mod prospective_gate;
 // #[path = "runtime/fork_parallel.rs"]
 // pub mod fork_parallel;
 #[cfg(not(feature = "restricted"))]
@@ -399,8 +399,6 @@ pub use metabolism::FeatureMetabolism;
 pub use metrics::{calculate_pr_auc, calculate_roc_auc, calculate_shannon_entropy};
 #[cfg(not(feature = "restricted"))]
 pub use model::{OptimizedPKBoostShannon, PKBoostBuilder};
-#[cfg(feature = "restricted")]
-pub use restricted::Binary as OptimizedPKBoostShannon;
 #[cfg(not(feature = "restricted"))]
 pub use multiclass::MultiClassPKBoost;
 #[cfg(not(feature = "restricted"))]
@@ -421,6 +419,8 @@ pub use regression::{
     MSELoss as RegressionMSELoss, PKBoostRegressor, RegressionLossType,
 };
 #[cfg(feature = "restricted")]
+pub use restricted::Binary as OptimizedPKBoostShannon;
+#[cfg(feature = "restricted")]
 pub use restricted::Mse as PKBoostRegressor;
 #[cfg(not(feature = "restricted"))]
 pub use tree::{HistSplitResult, OptimizedTreeShannon, TreeParams};
@@ -428,13 +428,19 @@ pub use tree::{HistSplitResult, OptimizedTreeShannon, TreeParams};
 #[cfg(test)]
 mod phase81_fresh_math;
 
-#[cfg(all(feature = "restricted", any(feature = "codex-node-order-instrumentation", feature = "codex-legacy-bin-convention")))]
+#[cfg(all(
+    feature = "restricted",
+    any(
+        feature = "codex-node-order-instrumentation",
+        feature = "codex-legacy-bin-convention"
+    )
+))]
 compile_error!("restricted builds require the standard kernels and bin convention");
 
 #[cfg(feature = "restricted")]
 mod restricted;
 #[cfg(feature = "restricted")]
-pub use restricted::{Config, Binary, Mse};
+pub use restricted::{Binary, Config, Mse};
 
 #[cfg(feature = "restricted")]
 #[path = "bindings/restricted.rs"]

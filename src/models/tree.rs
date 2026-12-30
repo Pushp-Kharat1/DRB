@@ -146,7 +146,9 @@ impl OptimizedTreeShannon {
     /// ensemble's single learning-rate coefficient without changing that coefficient.
     pub(crate) fn scale_leaf_values(&mut self, factor: f64) {
         for (kind, value) in self.node_types.iter().zip(self.leaf_values.iter_mut()) {
-            if *kind == 1 { *value *= factor; }
+            if *kind == 1 {
+                *value *= factor;
+            }
         }
     }
 
@@ -1285,22 +1287,34 @@ impl OptimizedTreeShannon {
     pub(crate) fn validate_release(&self, depth: usize, bins: &[usize]) -> bool {
         let n = 1usize << (depth + 1);
         if self.max_depth != depth
-            || [self.node_types.len(), self.leaf_values.len(), self.split_features.len(),
-                self.split_thresholds.len(), self.left_children.len(), self.right_children.len()]
-                .iter().any(|&len| len != n)
-            || self.feature_indices.is_empty() || self.feature_indices.len() > bins.len()
+            || [
+                self.node_types.len(),
+                self.leaf_values.len(),
+                self.split_features.len(),
+                self.split_thresholds.len(),
+                self.left_children.len(),
+                self.right_children.len(),
+            ]
+            .iter()
+            .any(|&len| len != n)
+            || self.feature_indices.is_empty()
+            || self.feature_indices.len() > bins.len()
         {
             return false;
         }
         let mut selected = vec![false; bins.len()];
         for &f in &self.feature_indices {
-            if f >= bins.len() || selected[f] { return false; }
+            if f >= bins.len() || selected[f] {
+                return false;
+            }
             selected[f] = true;
         }
         let mut seen = vec![false; n];
         let mut todo = vec![(0, 0)];
         while let Some((i, level)) = todo.pop() {
-            if i >= n || seen[i] || level > depth { return false; }
+            if i >= n || seen[i] || level > depth {
+                return false;
+            }
             seen[i] = true;
             match self.node_types[i] {
                 1 if self.leaf_values[i].is_finite() => {}
@@ -1319,9 +1333,11 @@ impl OptimizedTreeShannon {
         (0..n).all(|i| {
             (seen[i] || self.node_types[i] == 0)
                 && (self.node_types[i] == 1 || self.leaf_values[i] == 0.0)
-                && (self.node_types[i] == 2 || (self.split_features[i] == 0
-                    && self.split_thresholds[i] == 0 && self.left_children[i] == 0
-                    && self.right_children[i] == 0))
+                && (self.node_types[i] == 2
+                    || (self.split_features[i] == 0
+                        && self.split_thresholds[i] == 0
+                        && self.left_children[i] == 0
+                        && self.right_children[i] == 0))
         })
     }
 }
@@ -1329,9 +1345,23 @@ impl OptimizedTreeShannon {
 #[cfg(all(test, feature = "restricted"))]
 #[test]
 fn newton_before_entropy() {
-    let hist = CachedHistogram { bins: vec![[0.5, 0.25, 0., 1.], [-0.5, 0.25, 1., 1.]] };
-    let sums = PrecomputedSums { g_total: 0., h_total: 0.5, y_total: 1., n_total: 2., parent_entropy: 1. };
-    let mut p = TreeParams { min_samples_split: 2, min_child_weight: 0., reg_lambda: 0., gamma: 1.1, ..Default::default() };
+    let hist = CachedHistogram {
+        bins: vec![[0.5, 0.25, 0., 1.], [-0.5, 0.25, 1., 1.]],
+    };
+    let sums = PrecomputedSums {
+        g_total: 0.,
+        h_total: 0.5,
+        y_total: 1.,
+        n_total: 2.,
+        parent_entropy: 1.,
+    };
+    let mut p = TreeParams {
+        min_samples_split: 2,
+        min_child_weight: 0.,
+        reg_lambda: 0.,
+        gamma: 1.1,
+        ..Default::default()
+    };
     let gain = |p: &TreeParams| find_best_split_cached_optimized(&hist, &sums, p, 0).best_gain;
     assert!((gain(&p) - 0.2).abs() < 1e-12);
     p.release = true;
@@ -1347,31 +1377,58 @@ fn newton_before_entropy() {
 #[cfg(feature = "restricted")]
 impl OptimizedTreeShannon {
     pub(crate) fn coefficients(&self) -> Vec<f64> {
-        self.node_types.iter().zip(&self.leaf_values)
-            .filter_map(|(&kind,&value)| (kind==1).then_some(value)).collect()
+        self.node_types
+            .iter()
+            .zip(&self.leaf_values)
+            .filter_map(|(&kind, &value)| (kind == 1).then_some(value))
+            .collect()
     }
 }
 
-#[cfg(all(test,feature="restricted"))]
+#[cfg(all(test, feature = "restricted"))]
 #[test]
-fn entropy_order_controls(){
-    let select=|bins:[(usize,usize);3],k:usize,gamma:f64,weight:f64|{
-        let n=(bins.iter().map(|(a,b)|a+b).sum::<usize>()*k) as f64;
-        let pos=(bins.iter().map(|(a,_)|a).sum::<usize>()*k) as f64;
-        let p=pos/n;
-        let hist=CachedHistogram{bins:bins.into_iter().map(|(a,b)|{
-            let count=((a+b)*k) as f64;
-            [count*p-(a*k) as f64,count*p*(1.-p),(a*k) as f64,count]
-        }).collect()};
-        let sums=PrecomputedSums{n_total:n,y_total:pos,g_total:0.,h_total:n*p*(1.-p),parent_entropy:calculate_shannon_entropy(n-pos,pos)};
-        let params=TreeParams{release:true,min_samples_split:2,min_child_weight:0.,gamma,reg_lambda:0.,mi_weight:weight,..Default::default()};
-        find_best_split_cached_optimized(&hist,&sums,&params,0).best_bin_idx
+fn entropy_order_controls() {
+    let select = |bins: [(usize, usize); 3], k: usize, gamma: f64, weight: f64| {
+        let n = (bins.iter().map(|(a, b)| a + b).sum::<usize>() * k) as f64;
+        let pos = (bins.iter().map(|(a, _)| a).sum::<usize>() * k) as f64;
+        let p = pos / n;
+        let hist = CachedHistogram {
+            bins: bins
+                .into_iter()
+                .map(|(a, b)| {
+                    let count = ((a + b) * k) as f64;
+                    [
+                        count * p - (a * k) as f64,
+                        count * p * (1. - p),
+                        (a * k) as f64,
+                        count,
+                    ]
+                })
+                .collect(),
+        };
+        let sums = PrecomputedSums {
+            n_total: n,
+            y_total: pos,
+            g_total: 0.,
+            h_total: n * p * (1. - p),
+            parent_entropy: calculate_shannon_entropy(n - pos, pos),
+        };
+        let params = TreeParams {
+            release: true,
+            min_samples_split: 2,
+            min_child_weight: 0.,
+            gamma,
+            reg_lambda: 0.,
+            mi_weight: weight,
+            ..Default::default()
+        };
+        find_best_split_cached_optimized(&hist, &sums, &params, 0).best_bin_idx
     };
-    let a=[(0,2),(1,3),(3,4)];
-    let b=[a[2],a[1],a[0]];
-    assert_eq!(select(a,1,0.5,0.3),0);
-    assert_eq!(select(b,1,0.5,0.3),0);
-    assert_eq!(select(b,100,0.5,0.3),1);
-    assert_eq!(select(b,1,0.5,0.),1);
-    assert_eq!(select([(0,1),(1,1),(1,0)],1,0.,0.),0);
+    let a = [(0, 2), (1, 3), (3, 4)];
+    let b = [a[2], a[1], a[0]];
+    assert_eq!(select(a, 1, 0.5, 0.3), 0);
+    assert_eq!(select(b, 1, 0.5, 0.3), 0);
+    assert_eq!(select(b, 100, 0.5, 0.3), 1);
+    assert_eq!(select(b, 1, 0.5, 0.), 1);
+    assert_eq!(select([(0, 1), (1, 1), (1, 0)], 1, 0., 0.), 0);
 }

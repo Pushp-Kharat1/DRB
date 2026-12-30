@@ -229,8 +229,10 @@ impl<const B: bool> Model<B> {
         )?;
         let level_nodes = x.nrows().min(1usize << c.max_depth);
         let active_features = ((c.colsample_bytree * x.ncols() as f64) as usize).max(1);
-        require(level_nodes <= 8_000_000 / 33 / active_features,
-            "worst-case histogram level exceeds diagnostic allocation budget")?;
+        require(
+            level_nodes <= 8_000_000 / 33 / active_features,
+            "worst-case histogram level exceeds diagnostic allocation budget",
+        )?;
         let state = train::train::<B>(c, x, y, validation, verbose, |_, _, _| {})?;
         state.check::<B>()?;
         self.state = Some(state);

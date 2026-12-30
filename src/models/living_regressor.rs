@@ -182,10 +182,7 @@ impl AdaptiveRegressor {
                     "Train RMSE: {:.4}, Baseline: {:.4}",
                     train_rmse, baseline_rmse
                 );
-                println!(
-                    "Vulnerability threshold: {:.4}",
-                    baseline_rmse * 1.5
-                );
+                println!("Vulnerability threshold: {:.4}", baseline_rmse * 1.5);
             }
             baseline_rmse
         } else {
@@ -574,9 +571,13 @@ impl AdaptiveRegressor {
         let ensemble_lr = self.primary.learning_rate;
         let adaptive_lr = (ensemble_lr * lr_multiplier).min(0.05);
         let leaf_scale = adaptive_lr / ensemble_lr;
-        if !ensemble_lr.is_finite() || ensemble_lr <= 0.0
-            || !lr_multiplier.is_finite() || lr_multiplier <= 0.0
-            || !leaf_scale.is_finite() || leaf_scale <= 0.0 {
+        if !ensemble_lr.is_finite()
+            || ensemble_lr <= 0.0
+            || !lr_multiplier.is_finite()
+            || lr_multiplier <= 0.0
+            || !leaf_scale.is_finite()
+            || leaf_scale <= 0.0
+        {
             return Err("Invalid adaptive learning rate".into());
         }
         let mut trees_added = 0;
@@ -588,7 +589,9 @@ impl AdaptiveRegressor {
             }
 
             let grad_norm: f64 = grad.iter().map(|g| g * g).sum::<f64>().sqrt();
-            if !grad_norm.is_finite() { return Err("Non-finite gradient norm".into()); }
+            if !grad_norm.is_finite() {
+                return Err("Non-finite gradient norm".into());
+            }
             if grad_norm > GRADIENT_CRITICAL_THRESHOLD {
                 let scale = GRADIENT_CRITICAL_THRESHOLD / grad_norm;
                 grad = grad.iter().map(|&g| g * scale).collect();
@@ -684,51 +687,83 @@ mod m005_legacy_abstention {
     use super::*;
     #[test]
     fn m005_failed_legacy_regressor_refit_keeps_committed_model_and_epoch() {
-        let x=Array2::from_shape_fn((128,1),|(i,_)|if i%2==0{-1.}else{1.});
-        let y=x.column(0).to_owned();let mut m=AdaptiveRegressor::new(x.view(),y.view());
-        m.primary.n_estimators=10;m.primary.max_depth=2;m.primary.min_samples_split=2;
-        m.primary.subsample=1.;m.primary.colsample_bytree=1.;m.primary.learning_rate=0.3;
-        m.fit_initial(x.view(),y.view(),None,false).unwrap();
-        m.observe_batch(x.view(),y.view(),false).unwrap();
-        let before=m.predict(x.view()).unwrap();
-        let n=m.primary.trees.len();let baseline=m.baseline_rmse;
-        let observations=m.observations_count;let recent_y=m.recent_y.clone();
-        let constant_x=Array2::zeros((128,1));
-        let err=m.fit_initial(constant_x.view(),y.view(),None,false).unwrap_err();
-        assert!(err.contains("Model failed to learn"),"{err}");
-        assert_eq!(m.predict(x.view()).unwrap(),before);
-        assert_eq!(m.primary.trees.len(),n);
-        assert_eq!(m.baseline_rmse.to_bits(),baseline.to_bits());
-        assert_eq!(m.observations_count,observations);
-        assert_eq!(m.recent_y,recent_y);
+        let x = Array2::from_shape_fn((128, 1), |(i, _)| if i % 2 == 0 { -1. } else { 1. });
+        let y = x.column(0).to_owned();
+        let mut m = AdaptiveRegressor::new(x.view(), y.view());
+        m.primary.n_estimators = 10;
+        m.primary.max_depth = 2;
+        m.primary.min_samples_split = 2;
+        m.primary.subsample = 1.;
+        m.primary.colsample_bytree = 1.;
+        m.primary.learning_rate = 0.3;
+        m.fit_initial(x.view(), y.view(), None, false).unwrap();
+        m.observe_batch(x.view(), y.view(), false).unwrap();
+        let before = m.predict(x.view()).unwrap();
+        let n = m.primary.trees.len();
+        let baseline = m.baseline_rmse;
+        let observations = m.observations_count;
+        let recent_y = m.recent_y.clone();
+        let constant_x = Array2::zeros((128, 1));
+        let err = m
+            .fit_initial(constant_x.view(), y.view(), None, false)
+            .unwrap_err();
+        assert!(err.contains("Model failed to learn"), "{err}");
+        assert_eq!(m.predict(x.view()).unwrap(), before);
+        assert_eq!(m.primary.trees.len(), n);
+        assert_eq!(m.baseline_rmse.to_bits(), baseline.to_bits());
+        assert_eq!(m.observations_count, observations);
+        assert_eq!(m.recent_y, recent_y);
     }
     #[test]
-    fn timestamp_free_regressor_monitor_retains_incumbent_and_refit_resets_epoch(){
-        let x=Array2::from_shape_fn((128,1),|(i,_)|if i%2==0{-1.}else{1.});
-        let y=x.column(0).to_owned();let mut m=AdaptiveRegressor::new(x.view(),y.view());
-        m.primary.n_estimators=10;m.primary.max_depth=2;m.primary.min_samples_split=2;
-        m.primary.subsample=1.;m.primary.colsample_bytree=1.;m.primary.learning_rate=0.3;
-        m.fit_initial(x.view(),y.view(),None,false).unwrap();
-        let before=m.predict(x.view()).unwrap();let n=m.primary.trees.len();
-        m.state=SystemState::Metamorphosis;m.observe_batch(x.view(),y.view(),false).unwrap();
-        assert_eq!(m.get_state(),SystemState::Normal);assert_eq!(m.get_metamorphosis_count(),0);assert_eq!(m.primary.trees.len(),n);
-        assert_eq!(m.predict(x.view()).unwrap(),before);
-        assert!(!m.recent_x.is_empty());m.fit_initial(x.view(),y.view(),None,false).unwrap();
-        assert!(m.recent_x.is_empty()&&m.recent_y.is_empty()&&m.recent_rmse.is_empty());
-        assert_eq!(m.observations_count,0);assert_eq!(m.vulnerability_ema,0.);
+    fn timestamp_free_regressor_monitor_retains_incumbent_and_refit_resets_epoch() {
+        let x = Array2::from_shape_fn((128, 1), |(i, _)| if i % 2 == 0 { -1. } else { 1. });
+        let y = x.column(0).to_owned();
+        let mut m = AdaptiveRegressor::new(x.view(), y.view());
+        m.primary.n_estimators = 10;
+        m.primary.max_depth = 2;
+        m.primary.min_samples_split = 2;
+        m.primary.subsample = 1.;
+        m.primary.colsample_bytree = 1.;
+        m.primary.learning_rate = 0.3;
+        m.fit_initial(x.view(), y.view(), None, false).unwrap();
+        let before = m.predict(x.view()).unwrap();
+        let n = m.primary.trees.len();
+        m.state = SystemState::Metamorphosis;
+        m.observe_batch(x.view(), y.view(), false).unwrap();
+        assert_eq!(m.get_state(), SystemState::Normal);
+        assert_eq!(m.get_metamorphosis_count(), 0);
+        assert_eq!(m.primary.trees.len(), n);
+        assert_eq!(m.predict(x.view()).unwrap(), before);
+        assert!(!m.recent_x.is_empty());
+        m.fit_initial(x.view(), y.view(), None, false).unwrap();
+        assert!(m.recent_x.is_empty() && m.recent_y.is_empty() && m.recent_rmse.is_empty());
+        assert_eq!(m.observations_count, 0);
+        assert_eq!(m.vulnerability_ema, 0.);
     }
 }
 
 #[cfg(test)]
 mod phase8_ordinary_adaptation {
     use super::*;
-    struct Fixture { x:Array2<f64>, y:Vec<f64> }
-    fn update(model:&mut AdaptiveRegressor, f:&Fixture, n:usize, rate:f64, verbose:bool)->Result<usize,String>{
-        model.recent_x=f.x.rows().into_iter().map(|r|r.to_vec()).collect();
-        model.recent_y=f.y.iter().copied().collect();
-        model.add_incremental_trees(n,rate,verbose)
+    struct Fixture {
+        x: Array2<f64>,
+        y: Vec<f64>,
     }
-    fn fit_simple(loss: crate::regression::RegressionLossType, count: usize) -> (AdaptiveRegressor, Array2<f64>) {
+    fn update(
+        model: &mut AdaptiveRegressor,
+        f: &Fixture,
+        n: usize,
+        rate: f64,
+        verbose: bool,
+    ) -> Result<usize, String> {
+        model.recent_x = f.x.rows().into_iter().map(|r| r.to_vec()).collect();
+        model.recent_y = f.y.iter().copied().collect();
+        model.add_incremental_trees(n, rate, verbose)
+    }
+    fn fit_simple(
+        loss: crate::regression::RegressionLossType,
+        count: usize,
+    ) -> (AdaptiveRegressor, Array2<f64>) {
         let x = Array2::from_shape_fn((1024, 1), |(i, _)| (i % 128) as f64);
         let y = x.column(0).mapv(|v| if v < 64.0 { 1.0 } else { 4.0 });
         let mut model = AdaptiveRegressor::new(x.view(), y.view());
@@ -740,80 +775,122 @@ mod phase8_ordinary_adaptation {
         model.primary.subsample = 1.0;
         model.primary.colsample_bytree = 1.0;
         model.primary.fit(x.view(), y.view(), None, false).unwrap();
-        (model,x)
+        (model, x)
     }
 
     #[test]
     fn phase3_adaptive_learning_rate_is_deployed() {
         use crate::regression::RegressionLossType::MSE;
-        let (mut small,x)=fit_simple(MSE,3);
-        let (mut large,_)=fit_simple(MSE,3);
-        let before=small.predict(x.view()).unwrap();
-        let fit=Fixture{x:x.clone(),y:before.iter().map(|v|v+1.0).collect()};
-        assert_eq!(update(&mut small,&fit,1,0.1,false).unwrap(),1);
-        assert_eq!(update(&mut large,&fit,1,0.4,false).unwrap(),1);
-        let a=small.predict(x.view()).unwrap();
-        let b=large.predict(x.view()).unwrap();
-        assert!((a[0]-before[0]).abs()>1e-8);
+        let (mut small, x) = fit_simple(MSE, 3);
+        let (mut large, _) = fit_simple(MSE, 3);
+        let before = small.predict(x.view()).unwrap();
+        let fit = Fixture {
+            x: x.clone(),
+            y: before.iter().map(|v| v + 1.0).collect(),
+        };
+        assert_eq!(update(&mut small, &fit, 1, 0.1, false).unwrap(), 1);
+        assert_eq!(update(&mut large, &fit, 1, 0.4, false).unwrap(), 1);
+        let a = small.predict(x.view()).unwrap();
+        let b = large.predict(x.view()).unwrap();
+        assert!((a[0] - before[0]).abs() > 1e-8);
         for i in 0..a.len() {
-            assert!((4.0*(a[i]-before[i])-(b[i]-before[i])).abs()<1e-10,
-                "scale mismatch a={}, b={}, prior={}",a[i],b[i],before[i]);
+            assert!(
+                (4.0 * (a[i] - before[i]) - (b[i] - before[i])).abs() < 1e-10,
+                "scale mismatch a={}, b={}, prior={}",
+                a[i],
+                b[i],
+                before[i]
+            );
         }
     }
 
     #[test]
     fn phase3_two_tree_update_equals_two_sequential_calls() {
         use crate::regression::RegressionLossType::MSE;
-        let (mut joint,x)=fit_simple(MSE,3);
-        let (mut separate,_)=fit_simple(MSE,3);
-        let before=joint.predict(x.view()).unwrap();
-        let fit=Fixture{x:x.clone(),y:before.iter().map(|v|v+1.0).collect()};
-        assert_eq!(update(&mut joint,&fit,2,0.1,false).unwrap(),2);
-        for _ in 0..2 { assert_eq!(update(&mut separate,&fit,1,0.1,false).unwrap(),1); }
-        let a=joint.predict(x.view()).unwrap();
-        let b=separate.predict(x.view()).unwrap();
-        for (u,v) in a.iter().zip(b.iter()) { assert!((u-v).abs()<1e-10,"{u}!={v}"); }
+        let (mut joint, x) = fit_simple(MSE, 3);
+        let (mut separate, _) = fit_simple(MSE, 3);
+        let before = joint.predict(x.view()).unwrap();
+        let fit = Fixture {
+            x: x.clone(),
+            y: before.iter().map(|v| v + 1.0).collect(),
+        };
+        assert_eq!(update(&mut joint, &fit, 2, 0.1, false).unwrap(), 2);
+        for _ in 0..2 {
+            assert_eq!(update(&mut separate, &fit, 1, 0.1, false).unwrap(), 1);
+        }
+        let a = joint.predict(x.view()).unwrap();
+        let b = separate.predict(x.view()).unwrap();
+        for (u, v) in a.iter().zip(b.iter()) {
+            assert!((u - v).abs() < 1e-10, "{u}!={v}");
+        }
     }
 
     #[test]
     fn phase3_zero_mean_drift_updates_against_incumbent() {
         use crate::regression::RegressionLossType::MSE;
-        let (mut model,x)=fit_simple(MSE,3);
-        let before=model.predict(x.view()).unwrap();
-        let fit=Fixture{x:x.clone(),y:vec![0.0; x.nrows()]};
-        assert_eq!(update(&mut model,&fit,2,0.25,false).unwrap(),2);
-        let after=model.predict(x.view()).unwrap();
-        assert!(after.iter().zip(before.iter()).all(|(a,b)|a<b),
-            "zero response mean still has nonzero incumbent residual: {} -> {}",before[0],after[0]);
+        let (mut model, x) = fit_simple(MSE, 3);
+        let before = model.predict(x.view()).unwrap();
+        let fit = Fixture {
+            x: x.clone(),
+            y: vec![0.0; x.nrows()],
+        };
+        assert_eq!(update(&mut model, &fit, 2, 0.25, false).unwrap(), 2);
+        let after = model.predict(x.view()).unwrap();
+        assert!(
+            after.iter().zip(before.iter()).all(|(a, b)| a < b),
+            "zero response mean still has nonzero incumbent residual: {} -> {}",
+            before[0],
+            after[0]
+        );
     }
 
     #[test]
     fn phase3_poisson_adaptation_uses_raw_margin() {
         use crate::regression::RegressionLossType::Poisson;
-        let (mut m,x)=fit_simple(Poisson,1);
-        let before=m.predict(x.view()).unwrap();
+        let (mut m, x) = fit_simple(Poisson, 1);
+        let before = m.predict(x.view()).unwrap();
         // An upward shift of response target must generate a positive Newton step.
         // Original code passes linked prediction to exp(), yielding the wrong sign.
-        let fit=Fixture{x:x.clone(),y:before.iter().map(|v|v+1.0).collect()};
-        let count=update(&mut m,&fit,1,0.25,false).unwrap();
-        assert_eq!(count,1,"ordinary positive residual must add a tree");
-        let after=m.predict(x.view()).unwrap();
-        assert!(after.iter().zip(before.iter()).all(|(a,b)| a>b),
-            "expected upward update, got {} -> {}",before[0],after[0]);
+        let fit = Fixture {
+            x: x.clone(),
+            y: before.iter().map(|v| v + 1.0).collect(),
+        };
+        let count = update(&mut m, &fit, 1, 0.25, false).unwrap();
+        assert_eq!(count, 1, "ordinary positive residual must add a tree");
+        let after = m.predict(x.view()).unwrap();
+        assert!(
+            after.iter().zip(before.iter()).all(|(a, b)| a > b),
+            "expected upward update, got {} -> {}",
+            before[0],
+            after[0]
+        );
     }
-
 
     #[test]
     fn phase8_physical_prune_cap_preserves_order() {
         use crate::regression::RegressionLossType::MSE;
-        for cap in [0usize,1,3] {
-            let (mut m,_)=fit_simple(MSE,10);
-            let before:Vec<_>=m.primary.trees.iter().map(|t|serde_json::to_string(t).unwrap()).collect();
-            assert!(m.primary.trees.iter().all(|t|t.feature_dependency_score(&[0])>0.95));
-            let removed=m.primary.prune_trees_capped(&[0],0.95,cap);
-            assert_eq!(removed,cap);
-            let after:Vec<_>=m.primary.trees.iter().map(|t|serde_json::to_string(t).unwrap()).collect();
-            assert_eq!(after,before[cap..]);
+        for cap in [0usize, 1, 3] {
+            let (mut m, _) = fit_simple(MSE, 10);
+            let before: Vec<_> = m
+                .primary
+                .trees
+                .iter()
+                .map(|t| serde_json::to_string(t).unwrap())
+                .collect();
+            assert!(m
+                .primary
+                .trees
+                .iter()
+                .all(|t| t.feature_dependency_score(&[0]) > 0.95));
+            let removed = m.primary.prune_trees_capped(&[0], 0.95, cap);
+            assert_eq!(removed, cap);
+            let after: Vec<_> = m
+                .primary
+                .trees
+                .iter()
+                .map(|t| serde_json::to_string(t).unwrap())
+                .collect();
+            assert_eq!(after, before[cap..]);
         }
     }
 }
@@ -827,61 +904,109 @@ mod phase81_cross_patch_adaptive_arithmetic {
         use crate::regression::RegressionLossType;
         // Only ordinary private arithmetic helper (no observation, diagnosis, automatic gate,
         // promotion, or deployment); analytic constant Newton leaf update after capped prune.
-        let x=Array2::from_shape_fn((1024,1),|(i,_)| (i%64) as f64/4.0);
-        let y=Array1::from_shape_fn(1024,|i| if i%64<32 {2.0} else {3.0});
-        for loss in [RegressionLossType::MSE,RegressionLossType::Poisson] {
-            let mut model=AdaptiveRegressor::new(x.view(),y.view());
-            model.primary=PKBoostRegressor::new().with_loss(loss);
-            model.primary.n_estimators=4;model.primary.max_depth=2;model.primary.min_samples_split=4;
-            model.primary.learning_rate=0.12;model.primary.reg_lambda=0.8;model.primary.subsample=1.0;
-            model.primary.colsample_bytree=1.0;model.primary.histogram_bins=11;
-            model.primary.fit(x.view(),y.view(),None,false).unwrap();
-            let original:Vec<String>=model.primary.trees.iter().map(|t|serde_json::to_string(t).unwrap()).collect();
-            let before_count=model.primary.trees.len();
-            assert_eq!(model.primary.prune_trees_capped(&[0],0.9,1),1);
-            let survivors:Vec<String>=model.primary.trees.iter().map(|t|serde_json::to_string(t).unwrap()).collect();
-            assert_eq!(survivors,original[1..]);
-            let raw=model.primary.predict_raw(x.view()).unwrap();
-            let mut expected=raw.to_vec();
+        let x = Array2::from_shape_fn((1024, 1), |(i, _)| (i % 64) as f64 / 4.0);
+        let y = Array1::from_shape_fn(1024, |i| if i % 64 < 32 { 2.0 } else { 3.0 });
+        for loss in [RegressionLossType::MSE, RegressionLossType::Poisson] {
+            let mut model = AdaptiveRegressor::new(x.view(), y.view());
+            model.primary = PKBoostRegressor::new().with_loss(loss);
+            model.primary.n_estimators = 4;
+            model.primary.max_depth = 2;
+            model.primary.min_samples_split = 4;
+            model.primary.learning_rate = 0.12;
+            model.primary.reg_lambda = 0.8;
+            model.primary.subsample = 1.0;
+            model.primary.colsample_bytree = 1.0;
+            model.primary.histogram_bins = 11;
+            model.primary.fit(x.view(), y.view(), None, false).unwrap();
+            let original: Vec<String> = model
+                .primary
+                .trees
+                .iter()
+                .map(|t| serde_json::to_string(t).unwrap())
+                .collect();
+            let before_count = model.primary.trees.len();
+            assert_eq!(model.primary.prune_trees_capped(&[0], 0.9, 1), 1);
+            let survivors: Vec<String> = model
+                .primary
+                .trees
+                .iter()
+                .map(|t| serde_json::to_string(t).unwrap())
+                .collect();
+            assert_eq!(survivors, original[1..]);
+            let raw = model.primary.predict_raw(x.view()).unwrap();
+            let mut expected = raw.to_vec();
             // Retain genuine components through serde before trying independent update.
-            let hb=model.primary.histogram_builder.take().unwrap();
-            model.primary.histogram_builder=Some(serde_json::from_str(&serde_json::to_string(&hb).unwrap()).unwrap());
-            model.primary.trees=serde_json::from_str(&serde_json::to_string(&model.primary.trees).unwrap()).unwrap();
-            assert_eq!(raw,model.primary.predict_raw(x.view()).unwrap());
-            let targets:Vec<f64>=expected.iter().map(|r| {
-                let response=if matches!(loss,RegressionLossType::Poisson){r.exp()}else{*r};
-                response+0.125
-            }).collect();
+            let hb = model.primary.histogram_builder.take().unwrap();
+            model.primary.histogram_builder =
+                Some(serde_json::from_str(&serde_json::to_string(&hb).unwrap()).unwrap());
+            model.primary.trees =
+                serde_json::from_str(&serde_json::to_string(&model.primary.trees).unwrap())
+                    .unwrap();
+            assert_eq!(raw, model.primary.predict_raw(x.view()).unwrap());
+            let targets: Vec<f64> = expected
+                .iter()
+                .map(|r| {
+                    let response = if matches!(loss, RegressionLossType::Poisson) {
+                        r.exp()
+                    } else {
+                        *r
+                    };
+                    response + 0.125
+                })
+                .collect();
             // min_samples_split exceeds count so every incremental tree is a single Newton leaf.
-            model.primary.min_samples_split=2048;
-            model.recent_x=x.rows().into_iter().map(|r|r.to_vec()).collect();
-            model.recent_y=targets.iter().copied().collect();
+            model.primary.min_samples_split = 2048;
+            model.recent_x = x.rows().into_iter().map(|r| r.to_vec()).collect();
+            model.recent_y = targets.iter().copied().collect();
             // learning-rate multiplier clips at .05 for second step, does not clip first.
-            for (mult,lr) in [(0.25,0.03),(0.75,0.05)] {
-                let mut g=0.;let mut h=0.;
-                for (&r,&target) in expected.iter().zip(&targets) {
-                    let response=if matches!(loss,RegressionLossType::Poisson){r.exp()}else{r};
-                    g+=response-target;
-                    h+=if matches!(loss,RegressionLossType::Poisson){response}else{1.};
+            for (mult, lr) in [(0.25, 0.03), (0.75, 0.05)] {
+                let mut g = 0.;
+                let mut h = 0.;
+                for (&r, &target) in expected.iter().zip(&targets) {
+                    let response = if matches!(loss, RegressionLossType::Poisson) {
+                        r.exp()
+                    } else {
+                        r
+                    };
+                    g += response - target;
+                    h += if matches!(loss, RegressionLossType::Poisson) {
+                        response
+                    } else {
+                        1.
+                    };
                 }
                 // Uses documented adaptive lambda=5*static lambda, no gradient clipping in this fixture.
-                let step=lr*(-g/(h+4.0));
-                assert!(step>0.0);
-                for r in &mut expected { *r+=step; }
-                assert_eq!(model.add_incremental_trees(1,mult,false).unwrap(),1);
-                let again=model.primary.predict_raw(x.view()).unwrap();
-                for (a,b) in again.iter().zip(&expected) { assert!((a-b).abs()<1e-11,"raw: {a} != {b}"); }
-                let response=model.predict(x.view()).unwrap();
-                let (p,_)=model.predict_with_uncertainty(x.view()).unwrap();
-                assert_eq!(response,p);
-                for (&a,&r) in response.iter().zip(&expected) {
-                    let wanted=if matches!(loss,RegressionLossType::Poisson){r.exp()}else{r};
-                    assert!((a-wanted).abs()<1e-10,"response: {a} != {wanted}");
+                let step = lr * (-g / (h + 4.0));
+                assert!(step > 0.0);
+                for r in &mut expected {
+                    *r += step;
+                }
+                assert_eq!(model.add_incremental_trees(1, mult, false).unwrap(), 1);
+                let again = model.primary.predict_raw(x.view()).unwrap();
+                for (a, b) in again.iter().zip(&expected) {
+                    assert!((a - b).abs() < 1e-11, "raw: {a} != {b}");
+                }
+                let response = model.predict(x.view()).unwrap();
+                let (p, _) = model.predict_with_uncertainty(x.view()).unwrap();
+                assert_eq!(response, p);
+                for (&a, &r) in response.iter().zip(&expected) {
+                    let wanted = if matches!(loss, RegressionLossType::Poisson) {
+                        r.exp()
+                    } else {
+                        r
+                    };
+                    assert!((a - wanted).abs() < 1e-10, "response: {a} != {wanted}");
                 }
             }
-            assert_eq!(model.primary.trees.len(),before_count-1+2);
-            let prefix:Vec<String>=model.primary.trees.iter().take(before_count-1).map(|t|serde_json::to_string(t).unwrap()).collect();
-            assert_eq!(prefix,survivors);
+            assert_eq!(model.primary.trees.len(), before_count - 1 + 2);
+            let prefix: Vec<String> = model
+                .primary
+                .trees
+                .iter()
+                .take(before_count - 1)
+                .map(|t| serde_json::to_string(t).unwrap())
+                .collect();
+            assert_eq!(prefix, survivors);
         }
     }
 }
