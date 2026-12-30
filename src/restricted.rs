@@ -215,10 +215,12 @@ impl State {
                             )
                 })
                 && self.trees.len() <= self.config.n_estimators
-                && self
-                    .trees
-                    .iter()
-                    .all(|t| t.validate_release(self.config.max_depth, &h.n_bins_per_feature)),
+                && self.trees.iter().all(|t| {
+                    t.feature_indices.len()
+                        == ((self.config.colsample_bytree * self.width as f64) as usize).max(1)
+                        && t.feature_indices.windows(2).all(|pair| pair[0] < pair[1])
+                        && t.validate_release(self.config.max_depth, &h.n_bins_per_feature)
+                }),
             "invalid fitted tree",
         )
     }
@@ -287,6 +289,8 @@ impl<const B: bool> Model<B> {
         )?;
         let state = train::train::<B>(c, x, y, validation, verbose, |_, _, _| {})?;
         state.check::<B>()?;
+        // Verify serializability before publishing, without retaining a second model.
+        serde_json::to_writer(decode::Size(0), &state).map_err(|e| e.to_string())?;
         self.state = Some(state);
         Ok(())
     }

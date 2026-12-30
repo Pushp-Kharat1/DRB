@@ -60,6 +60,20 @@ impl std::io::Write for Output {
     }
 }
 
+pub(super) struct Size(pub usize);
+impl std::io::Write for Size {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > super::MAX_BYTES - self.0 {
+            return Err(std::io::Error::other("model exceeds diagnostic limit"));
+        }
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[test]
 fn schema_limits() {
     let decode = |s: &str| bounded::<_, u8, 2>(&mut serde_json::Deserializer::from_str(s));
