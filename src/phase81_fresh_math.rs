@@ -2,8 +2,9 @@
 // Place as tests/phase81_math.rs in an isolated crate copy. No automatic adaptation, malformed,
 // extreme or review-blocked inputs. Predicate tolerance chosen before running.
 use ndarray::{Array1, Array2};
-use crate::{HuberLoss, OptimizedShannonLoss, PoissonLoss, PKBoostRegressor,
-    RegressionLossType, RegressionMSELoss};
+use crate::huber_loss::HuberLoss;
+use crate::loss::{OptimizedShannonLoss, PoissonLoss};
+use crate::regression::{PKBoostRegressor, RegressionLossType, MSELoss as RegressionMSELoss};
 const TOL: f64 = 2e-12;
 
 fn close(a: f64,b: f64,tol: f64) {
