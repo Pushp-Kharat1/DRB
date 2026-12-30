@@ -366,7 +366,7 @@ impl PKBoostRegressor {
                 .for_each(|(p, &tp)| *p += self.learning_rate * tp);
 
             let mut stop = false;
-            if let (Some(ref vt), Some(ref mut vp), Some((_, yv))) =
+            if let (Some(vt), Some(ref mut vp), Some((_, yv))) =
                 (val_trans.as_ref(), val_preds.as_mut(), eval_set)
             {
                 let yv_slice = yv.as_slice().unwrap();

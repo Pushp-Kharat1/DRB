@@ -10,9 +10,9 @@ use crate::{
     model::OptimizedPKBoostShannon,
     regression::{PKBoostRegressor, RegressionLossType},
 };
-pub use durable::{
-    CheckpointId, DurableError, FitIdentity, LedgerEntry, LedgerKind, ReviewDisposition,
-};
+#[cfg(not(feature = "restricted"))]
+pub use durable::{CheckpointId, ReviewDisposition};
+pub use durable::{DurableError, FitIdentity, LedgerEntry, LedgerKind};
 use ndarray::{Array1, Array2, ArrayView2};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -253,7 +253,7 @@ impl Session {
             || c.max_gate > c.max_rows
             || c.max_fit
                 .checked_add(c.max_gate)
-                .map_or(true, |n| n > c.max_rows)
+                .is_none_or(|n| n > c.max_rows)
             || c.min_class == 0
             || c.min_class > c.min_gate / 2
             || c.attempts == 0

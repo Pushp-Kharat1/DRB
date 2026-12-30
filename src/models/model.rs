@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
 // Builder pattern for creating models with custom hyperparameters
+#[derive(Default)]
 pub struct PKBoostBuilder {
     n_estimators: Option<usize>,
     learning_rate: Option<f64>,
@@ -34,28 +35,6 @@ pub struct PKBoostBuilder {
     scale_pos_weight: Option<f64>,
     random_seed: Option<u64>,
     use_auto_params: bool,
-}
-
-impl Default for PKBoostBuilder {
-    fn default() -> Self {
-        Self {
-            n_estimators: None,
-            learning_rate: None,
-            max_depth: None,
-            min_samples_split: None,
-            min_child_weight: None,
-            reg_lambda: None,
-            gamma: None,
-            subsample: None,
-            colsample_bytree: None,
-            early_stopping_rounds: None,
-            histogram_bins: None,
-            mi_weight: None,
-            scale_pos_weight: None,
-            random_seed: None,
-            use_auto_params: false,
-        }
-    }
 }
 
 impl PKBoostBuilder {
@@ -559,7 +538,7 @@ impl OptimizedPKBoostShannon {
             // PHASE 2 & 3: Tree fitting + direct leaf prediction reuse
             let tree_start = profile_start();
             tree.fit_optimized_with_predictions(
-                &transposed_data,
+                transposed_data,
                 y_slice,
                 &grad,
                 &hess,
@@ -593,7 +572,7 @@ impl OptimizedPKBoostShannon {
             add_time(&GLOBAL_PROFILER.pred_update_ns, t_pred);
 
             let mut stop_after_tree = false;
-            if let (Some(ref val_transposed_data), Some(ref mut val_preds_ref), Some((_, y_val))) =
+            if let (Some(val_transposed_data), Some(ref mut val_preds_ref), Some((_, y_val))) =
                 (val_transposed.as_ref(), val_preds.as_mut(), eval_set)
             {
                 let y_val_slice = y_val.as_slice().unwrap();

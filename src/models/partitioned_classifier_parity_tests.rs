@@ -33,7 +33,7 @@ fn scalar_distance(a: &[f32], b: &[f32]) -> Option<f64> {
 }
 
 fn backend_distance(a: &[f32], b: &[f32]) -> Option<f64> {
-    f32::sqeuclidean(a, b).map(|d| d as f64)
+    f32::sqeuclidean(a, b)
 }
 
 fn distance_case(
@@ -241,7 +241,7 @@ fn controlled_distance_and_assignment_parity() {
         let exact_tie = vec![vec![-1.0; len], vec![1.0; len]];
         assignments.push(assignment_case(
             &format!("exact_tie_{len}"),
-            &[zero.clone()],
+            std::slice::from_ref(&zero),
             &exact_tie,
             false,
             &mut errors,
@@ -253,7 +253,7 @@ fn controlled_distance_and_assignment_parity() {
         let near = vec![farther, vec![1.0; len]];
         assignments.push(assignment_case(
             &format!("near_tie_{len}"),
-            &[zero.clone()],
+            std::slice::from_ref(&zero),
             &near,
             true,
             &mut errors,
@@ -265,7 +265,7 @@ fn controlled_distance_and_assignment_parity() {
         let large = vec![vec![1e20_f32; len], vec![9e19_f32; len]];
         assignments.push(assignment_case(
             &format!("overflow_route_{len}"),
-            &[zero.clone()],
+            std::slice::from_ref(&zero),
             &large,
             true,
             &mut errors,

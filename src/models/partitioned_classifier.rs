@@ -437,7 +437,7 @@ impl PartitionedClassifier {
         let mut partition_samples: std::collections::HashMap<usize, Vec<usize>> =
             std::collections::HashMap::new();
         for (i, &p) in assignments.iter().enumerate() {
-            partition_samples.entry(p).or_insert_with(Vec::new).push(i);
+            partition_samples.entry(p).or_default().push(i);
         }
 
         for (partition_id, indices) in partition_samples {

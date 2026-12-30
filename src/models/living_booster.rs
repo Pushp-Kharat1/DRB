@@ -69,7 +69,7 @@ impl DriftAnalyzer {
             0.0
         };
 
-        let n_features = recent_x.get(0).map(|r| r.len()).unwrap_or(0);
+        let n_features = recent_x.front().map(|r| r.len()).unwrap_or(0);
         for feat_idx in 0..n_features {
             let mut vals: Vec<f64> = recent_x
                 .iter()

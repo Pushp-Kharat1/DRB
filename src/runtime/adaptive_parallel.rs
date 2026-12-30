@@ -88,7 +88,7 @@ pub enum ParallelComplexity {
 static PARALLEL_CONFIG: OnceLock<AdaptiveParallelConfig> = OnceLock::new();
 
 pub fn get_parallel_config() -> &'static AdaptiveParallelConfig {
-    PARALLEL_CONFIG.get_or_init(|| AdaptiveParallelConfig::detect_hardware())
+    PARALLEL_CONFIG.get_or_init(AdaptiveParallelConfig::detect_hardware)
 }
 
 pub fn adaptive_par_map<T, F, R>(slice: &[T], complexity: ParallelComplexity, f: F) -> Vec<R>
@@ -145,9 +145,7 @@ where
         }
         results
     } else if config.should_parallelize(complexity, data.len()) {
-        data.par_chunks(batch_size)
-            .flat_map(|chunk| processor(chunk))
-            .collect()
+        data.par_chunks(batch_size).flat_map(&processor).collect()
     } else {
         processor(data)
     }

@@ -292,7 +292,7 @@ impl AdaptiveRegressor {
         if self.recent_rmse.len() < 3 {
             return None;
         }
-        let weights = vec![RMSE_WEIGHT_RECENT, RMSE_WEIGHT_MIDDLE, RMSE_WEIGHT_OLDEST];
+        let weights = [RMSE_WEIGHT_RECENT, RMSE_WEIGHT_MIDDLE, RMSE_WEIGHT_OLDEST];
         let weighted_sum: f64 = self
             .recent_rmse
             .iter()
@@ -476,7 +476,7 @@ impl AdaptiveRegressor {
 
         let error_entropy = self.calculate_error_entropy(&errors);
 
-        let n_features = val_x.get(0).map_or(0, |row| row.len());
+        let n_features = val_x.first().map_or(0, |row| row.len());
         let mut feature_entropy = Vec::new();
 
         for feat_idx in 0..n_features {
