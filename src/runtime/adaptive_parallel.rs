@@ -112,6 +112,12 @@ where
 
 pub struct MemoryMonitor;
 
+impl Default for MemoryMonitor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MemoryMonitor {
     pub fn new() -> Self {
         Self

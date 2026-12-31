@@ -26,6 +26,12 @@ pub struct AUCCalculator {
     scores: Vec<f64>,
 }
 
+impl Default for AUCCalculator {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AUCCalculator {
     pub fn new() -> Self {
         Self {

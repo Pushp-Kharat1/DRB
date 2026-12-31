@@ -21,6 +21,12 @@ pub enum RegressionLossType {
 #[derive(Debug)]
 pub struct MSELoss;
 
+impl Default for MSELoss {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MSELoss {
     pub fn new() -> Self {
         Self
