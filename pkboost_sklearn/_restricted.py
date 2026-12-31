@@ -204,6 +204,9 @@ class _Restricted(BaseEstimator):
         if not isinstance(saved, dict) or any(
                 k not in saved or saved[k] != _primitive(v) for k, v in params.items()):
             raise ValueError("requested overrides differ from saved parameters")
+        if params:
+            # Equality alone cannot distinguish True from unit weight or 0 from False.
+            cls(**{**saved, **params})
         model = cls.__new__(cls)
         model.__setstate__((version, saved, data.encode(), classes))
         return model
