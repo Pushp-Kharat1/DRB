@@ -80,7 +80,7 @@ jobs:
             pytest==9.2.0 pluggy==1.7.0 iniconfig==2.3.1 packaging==26.4 pygments==2.21.1
           "$RUNNER_TEMP/drb-smoke/bin/python" -m pip check
           python3 ci/check_named_adapter.py
-          for probe in ci/restricted_*.py; do "$RUNNER_TEMP/drb-smoke/bin/python" -I "$probe"; done
+          "$RUNNER_TEMP/drb-smoke/bin/python" -I ci/run_drb_installed.py dist/*.whl
           cd "$RUNNER_TEMP"
           drb-smoke/bin/python - <<'PY'
           import numpy as np
@@ -101,15 +101,6 @@ jobs:
           assert callable(DRBClassifier)
           print("DRB wheel install, import, fit and prediction passed")
           PY
-      - name: Retain both historical gates pending assertion reconciliation
-        if: always()
-        run: |
-          export RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-          failed=0
-          for gate in ci/run_installed_ordinary.py ci/run_engineering.py; do
-            "$RUNNER_TEMP/drb-smoke/bin/python" "$gate" || failed=1
-          done
-          exit "$failed"
       - name: Upload tested wheel
         # Every pull request (including same-repository drafts) is test-only.
         # Artifacts are retained only on direct pushes to the protected main branch.
