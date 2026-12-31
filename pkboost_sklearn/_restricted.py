@@ -28,6 +28,47 @@ def _labels(y, classes):
     return np.ascontiguousarray(y == classes[1], dtype=np.float64)
 
 
+def _primitive(value):
+    """Return a JSON scalar without changing the estimator's constructor state."""
+    if isinstance(value, np.str_):
+        return str(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        result = float(value)
+        if not np.isfinite(result) or type(value)(result) != value:
+            raise ValueError("lossy floating-point conversion")
+        return result
+    if isinstance(value, np.bool_):
+        return bool(value)
+    if value is None or isinstance(value, (str, int, float)):
+        return value
+    raise TypeError("expected a numeric, string or boolean scalar")
+
+
+def _class_pair(values):
+    # A mixed small/large unsigned pair can infer float64 from a Python list.
+    # Keep v1 JSON numbers and choose an integer dtype before NumPy sees them.
+    if isinstance(values, np.ndarray):
+        if values.shape != (2,):
+            raise ValueError("expected a class pair")
+        values = values.tolist()
+    if not isinstance(values, (list, tuple)) or len(values) != 2:
+        raise ValueError("expected a class pair")
+    a, b = map(_primitive, values)
+    if type(a) is not type(b):
+        raise ValueError("mixed class types")
+    if type(a) is int:
+        if -(1 << 63) <= min(a, b) and max(a, b) < (1 << 63):
+            return np.array([a, b], dtype=np.int64)
+        if 0 <= min(a, b) and max(a, b) < (1 << 64):
+            return np.array([a, b], dtype=np.uint64)
+        raise ValueError("class pair exceeds integer range")
+    if type(a) not in (str, float, bool) or np.asarray([a, b]).tolist() != [a, b]:
+        raise ValueError("invalid class pair")
+    return np.asarray([a, b])
+
+
 class _Restricted(BaseEstimator):
     def _requested(self):
         prohibited = {"class_weight", "sample_weight", "auto_weight", "histogram_bins"}
@@ -46,6 +87,8 @@ class _Restricted(BaseEstimator):
             params["scale_pos_weight"] = float(weight)
         elif params.get("objective") != "mse":
             raise ValueError("explicit MSE required")
+        for value in params.values():
+            _primitive(value)
         params["random_seed"] = params.pop("random_state")
         return params
 
@@ -70,6 +113,7 @@ class _Restricted(BaseEstimator):
             classes = unique_labels(y)
             if len(classes) != 2:
                 raise ValueError("binary targets required")
+            _class_pair(classes)
             meta["classes_"] = classes
             y = _labels(y, classes)
         else:
@@ -108,11 +152,16 @@ class _Restricted(BaseEstimator):
         version, params, data, classes = self.__getstate__()
         if data is None:
             raise ValueError("not fitted")
-        payload = json.dumps([version, params, data.decode(),
-                              None if classes is None else classes.tolist()],
+        saved = {k: _primitive(v) for k, v in params.items()}
+        labels = None if classes is None else _class_pair(classes).tolist()
+        payload = json.dumps([version, saved, data.decode(), labels],
                              allow_nan=False).encode()
         if len(payload) > 40 * 1024**2:
             raise ValueError("wrapper exceeds size limit")
+        # Use the public reader's decoder on the exact document before publication.
+        checked = type(self)._decode(payload, classes, params)
+        if checked._model.to_bytes() != data:
+            raise ValueError("native state changed in file round-trip")
         with tempfile.NamedTemporaryFile(dir=Path(path).parent, delete=False) as f:
             name = f.name
             try:
@@ -126,24 +175,32 @@ class _Restricted(BaseEstimator):
 
     @classmethod
     def load_model(cls, path, classes=None, **params):
-        expected = classes
+        with open(path, "rb") as f:
+            payload = f.read(40 * 1024**2 + 1)
+        return cls._decode(payload, classes, params)
+
+    @classmethod
+    def _decode(cls, payload, expected, params):
         def unique(pairs):
             out = dict(pairs)
             if len(out) != len(pairs):
                 raise ValueError("duplicate field")
             return out
-        with open(path, "rb") as f:
-            payload = f.read(40 * 1024**2 + 1)
         if len(payload) > 40 * 1024**2:
             raise ValueError("wrapper exceeds size limit")
         record = json.loads(payload, object_pairs_hook=unique)
         if not isinstance(record, list) or len(record) != 4 or not isinstance(record[2], str):
             raise ValueError("invalid wrapper")
         version, saved, data, classes = record
-        if expected is not None and not np.array_equal(expected, classes):
+        if classes is not None:
+            if not isinstance(classes, list):
+                raise ValueError("invalid JSON classes")
+            classes = _class_pair(classes)
+        if expected is not None and (classes is None or
+                                     _class_pair(expected).tolist() != classes.tolist()):
             raise ValueError("label mapping differs from saved classes")
         if not isinstance(saved, dict) or any(
-                k not in saved or saved[k] != v for k, v in params.items()):
+                k not in saved or saved[k] != _primitive(v) for k, v in params.items()):
             raise ValueError("requested overrides differ from saved parameters")
         model = cls.__new__(cls)
         model.__setstate__((version, saved, data.encode(), classes))
@@ -168,6 +225,9 @@ class _Restricted(BaseEstimator):
             staged.n_features_in_ = len(staged.feature_importances_)
             staged.n_trees_ = model.get_n_trees()
             if staged._binary:
+                if not isinstance(classes, np.ndarray):
+                    classes = _class_pair(classes)
+                _class_pair(classes)
                 labels = unique_labels(classes)
                 if len(labels) != 2 or not np.array_equal(labels, classes):
                     raise ValueError("invalid class ordering")
