@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 from sklearn.base import clone
-from pkboost_sklearn import PKBoostClassifier as C, PKBoostRegressor as R
+from drb_rs.sklearn import DRBClassifier as C, DRBRegressor as R
 
 
 def reject(call):
@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory() as root:
             with patch(op, side_effect=OSError("simulated publication failure")):
                 reject(lambda: model.save_model(path))
             assert path.read_bytes() == saved and list(Path(root).iterdir()) == [path]
-        with patch("pkboost_sklearn._restricted.json.dumps", return_value='[1,{}, "{}",null]'):
+        with patch("drb_rs.sklearn._restricted.json.dumps", return_value='[1,{}, "{}",null]'):
             reject(lambda: model.save_model(path))
         assert path.read_bytes() == saved
         assert cls.load_model(path)._model.to_bytes() == before

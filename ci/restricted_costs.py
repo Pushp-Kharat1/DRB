@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from pkboost_sklearn import PKBoostClassifier as C, PKBoostRegressor as R
+from drb_rs.sklearn import DRBClassifier as C, DRBRegressor as R
 
 
 def assert_rejected(model, x, tag, mutate):

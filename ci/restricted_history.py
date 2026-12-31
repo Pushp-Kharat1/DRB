@@ -4,7 +4,7 @@ import pickle
 import tempfile
 from pathlib import Path
 import numpy as np
-from pkboost_sklearn import PKBoostClassifier as C, PKBoostRegressor as R
+from drb_rs.sklearn import DRBClassifier as C, DRBRegressor as R
 
 x = np.arange(40.)[:, None]
 y = (x[:, 0] >= 20).astype(float)

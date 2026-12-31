@@ -3,8 +3,8 @@ import itertools, json, pickle, tempfile
 from fractions import Fraction
 from pathlib import Path
 import numpy as np
-import pkboost as p
-from pkboost_sklearn import PKBoostClassifier as S
+import drb_rs as p
+from drb_rs.sklearn import DRBClassifier as S
 from sklearn.base import clone
 
 def reject(f):
@@ -19,7 +19,7 @@ y = (x[:, 0] > 19).astype(float)
 cfg = dict(n_estimators=1, max_depth=1, min_samples_split=2,
            min_child_weight=.001, reg_lambda=0., gamma=0., learning_rate=1.,
            subsample=1., colsample_bytree=1., random_seed=42)
-C = p.PKBoostClassifier
+C = p.DRBClassifier
 m = C(**cfg)
 m.fit(x, y)
 before = m.to_bytes()
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as d:
 reject(lambda:C(**dict(cfg, subsample=1e-100)).fit(x, y))
 print("restore, pending, empty passed")
 for values in set(itertools.permutations([1e16, 1., -1e16])):
-    r = p.PKBoostRegressor(objective="mse", **cfg)
+    r = p.DRBRegressor(objective="mse", **cfg)
     r.fit(np.zeros((3,1)), np.array(values))
     assert json.loads(r.to_json())["base"] == float(sum(map(Fraction, values))/3)
 print("six exact means passed")

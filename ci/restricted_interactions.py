@@ -9,7 +9,7 @@ import math
 import tempfile
 from pathlib import Path
 import numpy as np
-import pkboost
+import drb_rs
 
 def digest(a):
     return hashlib.sha256(np.asarray(a,dtype='<f8').tobytes()).hexdigest()
@@ -25,7 +25,7 @@ def dataset(seed,n):
     return x,y
 
 def classifier(n,seed):
-    return pkboost.PKBoostClassifier(n_estimators=n,learning_rate=.11,max_depth=2,
+    return drb_rs.DRBClassifier(n_estimators=n,learning_rate=.11,max_depth=2,
       min_samples_split=6,min_child_weight=.1,reg_lambda=.7,gamma=0.,
       subsample=.83,colsample_bytree=.8,scale_pos_weight=1.0,random_seed=seed)
 
@@ -99,11 +99,11 @@ def main():
         q=np.concatenate(queries)
         p=val.predict_proba(q)
         close_oracle(p,predict_from_saved(saved,q))
-        clones=[pkboost.PKBoostClassifier.from_json(snapshot),
-                pkboost.PKBoostClassifier.from_bytes(val.to_bytes())]
+        clones=[drb_rs.DRBClassifier.from_json(snapshot),
+                drb_rs.DRBClassifier.from_bytes(val.to_bytes())]
         with tempfile.TemporaryDirectory() as d:
             fn=str(Path(d)/"model.json");val.save(fn)
-            clones.append(pkboost.PKBoostClassifier.load(fn))
+            clones.append(drb_rs.DRBClassifier.load(fn))
             for clone in clones:
                 assert clone.to_json()==snapshot
                 equal(clone.predict_proba(q),p,"persistence threshold query")

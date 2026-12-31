@@ -3,9 +3,9 @@ requires = ["maturin>=1.16.0,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "pkboost"
+name = "drb-rs"
 version = "2.2.1a1"
-description = "DRB (Drift-Resilient Booster), formerly PKBoost: gradient boosting with experimental drift adaptation"
+description = "DRB (Drift-Resilient Booster) for tabular classification and regression"
 authors = [{name = "Pushp Kharat", email = "kharatpushp16@outlook.com"}]
 readme = "README.md"
 # Installation eligibility; only CPython 3.12 is currently qualified on Linux x86_64.
@@ -32,4 +32,5 @@ Repository = "https://github.com/PushpKharat/DRB"
 
 [tool.maturin]
 features = ["pyo3/extension-module", "restricted"]
-include = ["pkboost_sklearn/__init__.py", "pkboost_sklearn/_restricted.py", "pkboost_sklearn/sklearn_interface.py"]
+python-source = "python"
+module-name = "drb_rs._native"
