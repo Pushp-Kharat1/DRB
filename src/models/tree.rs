@@ -10,6 +10,7 @@ use ndarray::ArrayView1;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
+#[cfg(any(test, not(feature = "restricted")))]
 use std::collections::HashSet;
 #[cfg(feature = "codex-node-order-instrumentation")]
 use std::fs::{File, OpenOptions};
