@@ -1,5 +1,6 @@
 //! Opt-in restricted diagnostic surface. Never derive Deserialize on a live model.
 pub(crate) mod decode;
+mod evidence;
 mod guard;
 mod train;
 use crate::{
@@ -152,12 +153,11 @@ impl State {
         if self.stop == Stop::InsufficientCurvature && (!B || self.config.reg_lambda != 0.) {
             return false;
         }
+        if !self.consistent_costs::<B>(rows) {
+            return false;
+        }
         if !B {
             return true;
-        }
-        // Unit weighting and both labels imply a finite log-count ratio.
-        if self.base.abs() > ((rows - 1) as f64).ln() {
-            return false;
         }
         if self.completed != self.trees.len()
             || !matches!(self.stop, Stop::Stationary | Stop::InsufficientCurvature)
