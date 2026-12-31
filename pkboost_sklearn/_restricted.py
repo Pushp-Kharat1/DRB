@@ -13,11 +13,18 @@ if not getattr(pkboost, "RESTRICTED_V1", False):
     raise ImportError("restricted native module required")
 
 
-def _dense(a, rank):
+def _array(a, rank):
     a = np.asarray(a)
     if (a.ndim != rank or not 0 < a.size <= 16_000_000 or
             a.dtype.kind not in "biuf" or (rank == 2 and a.shape[1] > 4096)):
         raise ValueError("expected bounded dense numeric input")
+    return a
+
+
+def _dense(a, rank, *, width=None):
+    a = _array(a, rank)
+    if width is not None and a.shape[1] != width:
+        raise ValueError("expected bounded, nonempty C-order finite matrix with fitted width")
     return np.require(a, dtype=np.float64, requirements=["C", "A"])
 
 
@@ -132,9 +139,10 @@ class _Restricted(BaseEstimator):
         if sample_weight is not None:
             raise ValueError("sample_weight is unavailable")
         staged = self._native(**self._requested())
-        X = _dense(X, 2)
+        X = _array(X, 2)
         if np.shape(y) != (len(X),):
             raise ValueError("expected one target per row")
+        X = np.require(X, dtype=np.float64, requirements=["C", "A"])
         meta = {}
         if self._binary:
             classes = unique_labels(y)
@@ -279,7 +287,7 @@ class PKBoostClassifier(ClassifierMixin, _Restricted):
         self._native(**self._requested())
 
     def predict_proba(self, X):
-        p = self._checked().predict_proba(_dense(X, 2))
+        p = self._checked().predict_proba(_dense(X, 2, width=self.n_features_in_))
         return np.column_stack((1 - p, p))
 
     def decision_function(self, X):
@@ -289,7 +297,7 @@ class PKBoostClassifier(ClassifierMixin, _Restricted):
         return np.log(np.clip(self.predict_proba(X), 1e-15, 1.0))
 
     def predict(self, X, threshold=0.5):
-        labels = self._checked().predict(_dense(X, 2), threshold)
+        labels = self._checked().predict(_dense(X, 2, width=self.n_features_in_), threshold)
         return self.classes_[labels]
 
 
@@ -305,4 +313,4 @@ class PKBoostRegressor(RegressorMixin, _Restricted):
         self._native(**self._requested())
 
     def predict(self, X):
-        return self._checked().predict(_dense(X, 2))
+        return self._checked().predict(_dense(X, 2, width=self.n_features_in_))
