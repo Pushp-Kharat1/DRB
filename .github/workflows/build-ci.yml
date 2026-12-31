@@ -12,21 +12,47 @@ permissions:
 jobs:
   rust:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ['1.85.0', '1.101.0']
+    env:
+      RAYON_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Compile all configured Rust targets
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
+      - name: Compile all configured Rust targets (locked)
+        env:
+          PYO3_PYTHON: python
         run: |
-          rustup update stable --no-self-update
-          cargo +stable check --locked --all-targets
-      - name: Run Rust library unit tests
+          rustup toolchain install "${{ matrix.rust }}" --profile minimal
+          rustc +${{ matrix.rust }} --version --verbose
+          cargo +${{ matrix.rust }} check --release --locked --all-targets
+      - name: Ordinary maintained native tests (explicit manifest)
+        env:
+          PYO3_PYTHON: python
         run: |
-          # The manifest enables PyO3's extension-module feature for wheels.
-          # Rust test executables instead need the embedded interpreter's linker flags.
-          python_libdir="$(python3.12 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')"
-          RUSTFLAGS="-L native=$python_libdir -l dylib=python3.12" cargo +stable test --locked --lib
+          bash ci/run_native_ci.sh "${{ matrix.rust }}"
+      - name: Formatting diagnostic (not a qualification pass)
+        if: matrix.rust == '1.101.0'
+        continue-on-error: true
+        run: |
+          rustup component add rustfmt --toolchain "${{ matrix.rust }}"
+          cargo +${{ matrix.rust }} fmt --all -- --check
+      - name: Clippy diagnostic (not a qualification pass)
+        if: matrix.rust == '1.101.0'
+        continue-on-error: true
+        run: |
+          rustup component add clippy --toolchain "${{ matrix.rust }}"
+          cargo +${{ matrix.rust }} clippy --locked --all-targets -- -D warnings
 
   linux-wheel:
     runs-on: ubuntu-24.04
@@ -35,27 +61,36 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
       - name: Build CPython 3.12 manylinux x86-64 wheel
         uses: PyO3/maturin-action@86b9d133d34bc1b40018696f782949dac11bd380 # v1.49.4
         with:
           target: x86_64
           manylinux: '2_28'
           maturin-version: v1.16.0
+          rust-toolchain: '1.101.0'
           args: --locked --release --out dist -i python3.12
       - name: Test installed wheel in a clean environment
         run: |
           python3.12 -m venv "$RUNNER_TEMP/drb-smoke"
-          "$RUNNER_TEMP/drb-smoke/bin/python" -m pip install dist/*.whl scikit-learn
+          "$RUNNER_TEMP/drb-smoke/bin/python" -m pip install --only-binary=:all: dist/*.whl \
+            numpy==2.3.5 scipy==1.17.0 scikit-learn==1.8.0 joblib==1.5.3 threadpoolctl==3.6.0 \
+            pytest==9.2.0 pluggy==1.7.0 iniconfig==2.3.1 packaging==26.4 pygments==2.21.1
+          "$RUNNER_TEMP/drb-smoke/bin/python" -m pip check
+          python3 ci/check_named_adapter.py
+          "$RUNNER_TEMP/drb-smoke/bin/python" -I ci/run_drb_installed.py dist/*.whl
           cd "$RUNNER_TEMP"
           drb-smoke/bin/python - <<'PY'
           import numpy as np
-          import pkboost
-          from pkboost_sklearn import PKBoostClassifier
+          import drb_rs
+          from drb_rs.sklearn import DRBClassifier
 
           rng = np.random.default_rng(42)
           x = rng.normal(size=(64, 4))
           y = (x[:, 0] > 0).astype(np.float64)
-          model = pkboost.PKBoostClassifier(
+          model = drb_rs.DRBClassifier(
               n_estimators=3, min_samples_split=4, random_seed=42
           )
           model.fit(x, y)
@@ -63,22 +98,14 @@ jobs:
           assert probabilities.shape == (64,)
           assert np.isfinite(probabilities).all()
           assert ((probabilities >= 0) & (probabilities <= 1)).all()
-          assert callable(PKBoostClassifier)
+          assert callable(DRBClassifier)
           print("DRB wheel install, import, fit and prediction passed")
           PY
-      - name: Upload tested wheel
-        # Fork PRs are tested but must not publish their binaries.
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: drb-manylinux-x86_64-cp312
-          path: dist/*.whl
-          if-no-files-found: error
-          retention-days: 14
+      # Diagnostic wheels are intentionally not uploaded while release qualification is pending.
 
   python-compatibility:
-    # Verify each declared CPython classifier, including the old interpreters
-    # whose dependency resolver must retain compatible NumPy/sklearn versions.
+    # Probe the broader package installation eligibility range. Results qualify
+    # only the exact tested artifact, interpreter, platform and dependency set.
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -94,7 +121,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Build native wheel with the declared Maturin floor
         run: |
-          rustup update stable --no-self-update
+          rustup toolchain install 1.101.0 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.101.0
           python -m venv "$RUNNER_TEMP/drb-builder"
           "$RUNNER_TEMP/drb-builder/bin/python" -m pip install "maturin==1.16.0"
           "$RUNNER_TEMP/drb-builder/bin/maturin" build --locked --release --compatibility linux --out dist-compat -i "$RUNNER_TEMP/drb-builder/bin/python"
@@ -110,13 +138,13 @@ jobs:
           import sys
           import numpy as np
           import sklearn
-          from pkboost_sklearn import PKBoostClassifier
+          from drb_rs.sklearn import DRBClassifier
 
           print(sys.version, np.__version__, sklearn.__version__)
           rng = np.random.default_rng(42)
           x = rng.normal(size=(64, 4))
           y = (x[:, 0] > 0).astype(np.float64)
-          model = PKBoostClassifier(n_estimators=3, min_samples_split=4, random_state=42)
+          model = DRBClassifier(n_estimators=3, min_samples_split=4, random_state=42)
           model.fit(x, y)
           probabilities = np.asarray(model.predict_proba(x))
           assert probabilities.shape == (64, 2)

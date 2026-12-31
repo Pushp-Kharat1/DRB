@@ -11,9 +11,9 @@
 
 [package]
 edition = "2021"
-rust-version = "1.70"
+rust-version = "1.85.0"
 name = "pkboost"
-version = "2.2.0"
+version = "2.2.1-alpha.1"
 authors = ["Pushp Kharat <kharatpushp16@outlook.com>"]
 build = false
 exclude = [
@@ -34,8 +34,8 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "DRB (Drift-Resilient Booster), formerly PKBoost: gradient boosting with experimental drift adaptation"
-homepage = "https://github.com/Pushp-Kharat1/PkBoost"
+description = "DRB (Drift-Resilient Booster) for tabular classification and regression"
+homepage = "https://github.com/PushpKharat/DRB"
 documentation = "https://docs.rs/pkboost"
 readme = "README.md"
 keywords = [
@@ -49,8 +49,8 @@ categories = [
     "science",
     "algorithms",
 ]
-license = "GPL-3.0"
-repository = "https://github.com/Pushp-Kharat1/PkBoost"
+license = "Apache-2.0 OR GPL-3.0-or-later"
+repository = "https://github.com/PushpKharat/DRB"
 
 [lib]
 name = "pkboost"
@@ -62,16 +62,13 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "benchmark"
-path = "benches/benchmark.rs"
+path = "benchmarks/native/benchmark.rs"
 
 [features]
+restricted = []
 default = []
 codex-node-order-instrumentation = []
-codex-skip-index-validation = []
 codex-legacy-bin-convention = []
-
-[dependencies.csv]
-version = "1.3"
 
 #[dependencies.fork_union]
 #version = "2.3"
@@ -83,8 +80,6 @@ features = [
     "num-traits",
 ]
 
-[dependencies.log]
-version = "0.4"
 
 #[dependencies.mimalloc]
 #version = "0.1"
@@ -98,9 +93,6 @@ version = "1.16"
 
 [dependencies.numpy]
 version = "=0.29.0"
-
-[dependencies.orx-parallel]
-version = "1"
 
 [dependencies.pyo3]
 version = "=0.29.3"
@@ -118,6 +110,7 @@ features = ["derive"]
 
 [dependencies.serde_json]
 version = "1.0"
+features = ["float_roundtrip"]
 
 [dependencies.numkong]
 version = "=7.8.7"

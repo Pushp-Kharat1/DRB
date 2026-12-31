@@ -4,14 +4,22 @@ use std::time::Instant;
 pub static PROFILING_ENABLED: AtomicBool = AtomicBool::new(false);
 
 pub struct Profiler {
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fit_wall_ns: AtomicU64,
+    #[cfg(any(test, not(feature = "restricted")))]
     pub tree_fit_ns: AtomicU64,
+    #[cfg(any(test, not(feature = "restricted")))]
     pub predict_ns: AtomicU64,
+    #[cfg(any(test, not(feature = "restricted")))]
     pub hb_fit_ns: AtomicU64,
+    #[cfg(any(test, not(feature = "restricted")))]
     pub hb_transform_ns: AtomicU64,
+    #[cfg(any(test, not(feature = "restricted")))]
     pub loss_ns: AtomicU64,
+    #[cfg(any(test, not(feature = "restricted")))]
     pub subsample_ns: AtomicU64,
     pub root_hist_ns: AtomicU64,
+    #[cfg(any(test, not(feature = "restricted")))]
     pub root_split_ns: AtomicU64,
     pub partition_ns: AtomicU64,
     pub hist_gather_ns: AtomicU64,
@@ -20,18 +28,27 @@ pub struct Profiler {
     pub split_find_ns: AtomicU64,
     pub leaf_assign_ns: AtomicU64,
     pub oob_predict_ns: AtomicU64,
+    #[cfg(any(test, not(feature = "restricted")))]
     pub pred_update_ns: AtomicU64,
 }
 
 pub static GLOBAL_PROFILER: Profiler = Profiler {
+    #[cfg(any(test, not(feature = "restricted")))]
     fit_wall_ns: AtomicU64::new(0),
+    #[cfg(any(test, not(feature = "restricted")))]
     tree_fit_ns: AtomicU64::new(0),
+    #[cfg(any(test, not(feature = "restricted")))]
     predict_ns: AtomicU64::new(0),
+    #[cfg(any(test, not(feature = "restricted")))]
     hb_fit_ns: AtomicU64::new(0),
+    #[cfg(any(test, not(feature = "restricted")))]
     hb_transform_ns: AtomicU64::new(0),
+    #[cfg(any(test, not(feature = "restricted")))]
     loss_ns: AtomicU64::new(0),
+    #[cfg(any(test, not(feature = "restricted")))]
     subsample_ns: AtomicU64::new(0),
     root_hist_ns: AtomicU64::new(0),
+    #[cfg(any(test, not(feature = "restricted")))]
     root_split_ns: AtomicU64::new(0),
     partition_ns: AtomicU64::new(0),
     hist_gather_ns: AtomicU64::new(0),
@@ -40,13 +57,16 @@ pub static GLOBAL_PROFILER: Profiler = Profiler {
     split_find_ns: AtomicU64::new(0),
     leaf_assign_ns: AtomicU64::new(0),
     oob_predict_ns: AtomicU64::new(0),
+    #[cfg(any(test, not(feature = "restricted")))]
     pred_update_ns: AtomicU64::new(0),
 };
 
+#[cfg(any(test, not(feature = "restricted")))]
 pub fn enable_profiling(enable: bool) {
     PROFILING_ENABLED.store(enable, Ordering::SeqCst);
 }
 
+#[cfg(any(test, not(feature = "restricted")))]
 pub fn reset_profiler() {
     GLOBAL_PROFILER.fit_wall_ns.store(0, Ordering::Relaxed);
     GLOBAL_PROFILER.tree_fit_ns.store(0, Ordering::Relaxed);
@@ -89,6 +109,7 @@ pub fn add_time(counter: &AtomicU64, start: Option<Instant>) {
     }
 }
 
+#[cfg(any(test, not(feature = "restricted")))]
 pub fn print_profiling_report(n_trees: usize) {
     let to_secs = |c: &AtomicU64| c.load(Ordering::SeqCst) as f64 / 1e9;
     let to_ms = |c: &AtomicU64| (c.load(Ordering::SeqCst) as f64 / 1e6) / (n_trees.max(1) as f64);

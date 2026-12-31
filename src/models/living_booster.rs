@@ -11,7 +11,6 @@ use crate::tree::{OptimizedTreeShannon, TreeParams};
 use ndarray::{Array1, Array2, ArrayView1, ArrayView2};
 use rayon::prelude::*;
 use std::collections::VecDeque;
-use std::time::Instant;
 
 // State machine for the model - tracks if we're doing ok or need to adapt
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,8 +69,8 @@ impl DriftAnalyzer {
             0.0
         };
 
-        let n_features = recent_x.get(0).map(|r| r.len()).unwrap_or(0);
-        for feat_idx in 0..n_features {
+        let n_features = recent_x.front().map(|r| r.len()).unwrap_or(0);
+        for (feat_idx, volatility) in self.feature_volatility[..n_features].iter_mut().enumerate() {
             let mut vals: Vec<f64> = recent_x
                 .iter()
                 .filter_map(|row| row.get(feat_idx).copied().filter(|v| !v.is_nan()))
@@ -83,7 +82,7 @@ impl DriftAnalyzer {
             let median = vals[vals.len() / 2];
             let variance: f64 =
                 vals.iter().map(|v| (v - median).powi(2)).sum::<f64>() / vals.len() as f64;
-            self.feature_volatility[feat_idx] = variance.sqrt();
+            *volatility = variance.sqrt();
         }
     }
 
@@ -234,6 +233,25 @@ impl AdversarialLivingBooster {
         }
         self.primary.fit(x, y, eval_set, verbose)?;
 
+        // Successful explicit refit begins a new monitor epoch; legacy rows
+        // cannot cross the incumbent-version boundary.
+        self.state = SystemState::Normal;
+        self.consecutive_vulnerable_checks = 0;
+        self.observations_count = 0;
+        self.iterations_since_metamorphosis = 0;
+        self.metamorphosis_count = 0;
+        self.recent_x.clear();
+        self.recent_y.clear();
+        self.recent_pr_aucs.clear();
+        self.baseline_pr_auc = 0.0;
+        self.baseline_vulnerability = 0.0;
+        self.vulnerability_alert_threshold = 0.02;
+        self.vulnerability_metamorphosis_threshold = 0.03;
+        self.adversary = AdversarialEnsemble::new(y.iter().sum::<f64>() / y.len() as f64);
+        self.metabolism = FeatureMetabolism::new(x.ncols());
+        self.drift_analyzer = DriftAnalyzer::new(x.ncols());
+        self.last_strategy = MetamorphosisStrategy::Conservative;
+
         // Calibrate vulnerability thresholds on validation set
         if let Some((x_val, y_val)) = eval_set {
             let y_val_slice = y_val.as_slice().unwrap();
@@ -272,18 +290,21 @@ impl AdversarialLivingBooster {
         let y_slice = y.as_slice().ok_or("y must be contiguous")?;
         let n_samples = x.nrows();
 
+        if y_slice.len() != n_samples {
+            return Err("target row count differs from input".into());
+        }
         self.observations_count += n_samples;
         self.iterations_since_metamorphosis += n_samples;
 
         // maintain rolling buffer of recent samples
-        for i in 0..n_samples {
+        for (i, &target) in y_slice.iter().enumerate() {
             if self.recent_x.len() >= self.buffer_size {
                 self.recent_x.pop_front();
                 self.recent_y.pop_front();
             }
             let row: Vec<f64> = x.row(i).to_vec();
             self.recent_x.push_back(row);
-            self.recent_y.push_back(y_slice[i]);
+            self.recent_y.push_back(target);
         }
 
         let primary_preds = self.primary.predict_proba(x)?;
@@ -414,137 +435,20 @@ impl AdversarialLivingBooster {
     }
 
     // the actual metamorphosis - prune bad trees and grow new ones
+    // The legacy batch API has no authoritative event IDs, timestamps or label
+    // availability. It cannot produce an eligible independent acceptance cohort.
+    // Monitor-only: keep the entire incumbent intact until the reviewed
+    // prospective experimental gate is qualified for publication.
     fn execute_metamorphosis(&mut self, verbose: bool) -> Result<(), String> {
-        let metamorphosis_start = Instant::now();
-
-        // CHECKPOINT: Save state before metamorphosis
-        let checkpoint_trees = self.primary.trees.clone();
-        let checkpoint_pr_auc = self.baseline_pr_auc;
-
-        let dead_features = self.metabolism.get_dead_features();
-
         if verbose {
-            println!(
-                "  - Checkpointing {} trees before metamorphosis",
-                checkpoint_trees.len()
-            );
-            println!("  - Dead features: {:?}", dead_features);
-            println!("  - Buffer: {} samples", self.recent_x.len());
+            println!("Adaptation deferred: independent prospective evidence required");
         }
-
-        // Only prune if we have dead features, otherwise just retrain
-        let pruned_count = if !dead_features.is_empty() {
-            let count = self.primary.prune_trees(&dead_features, 0.8);
-            if verbose {
-                println!("  - Pruned {} trees", count);
-            }
-            count
-        } else {
-            0
-        };
-
-        // Always add new trees on recent data
-        if self.recent_x.len() > 1000 {
-            let n_new_trees = if pruned_count > 0 {
-                pruned_count.min(10)
-            } else {
-                5
-            };
-
-            if verbose {
-                println!("  - Adding {} new trees on buffer data", n_new_trees);
-            }
-
-            match self.add_incremental_trees(n_new_trees, verbose) {
-                Ok(added) => {
-                    if verbose {
-                        println!("  - Added {} trees", added);
-                    }
-                }
-                Err(e) => {
-                    if verbose {
-                        println!("  - Error: {}", e);
-                    }
-                    // Rollback on error
-                    self.primary.trees = checkpoint_trees;
-                    self.state = SystemState::Normal;
-                    self.consecutive_vulnerable_checks = 0;
-                    return Err(e);
-                }
-            }
-        }
-
-        // VALIDATION: Test metamorphosis quality on held-out buffer data
-        let validation_size = 2000.min(self.recent_x.len() / 2);
-        if validation_size > 100 {
-            // Convert buffer slice to Array2 for validation
-            let val_x_vec: Vec<Vec<f64>> = self
-                .recent_x
-                .iter()
-                .rev()
-                .take(validation_size)
-                .cloned()
-                .collect();
-            let val_y: Vec<f64> = self
-                .recent_y
-                .iter()
-                .rev()
-                .take(validation_size)
-                .cloned()
-                .collect();
-
-            let val_x_array = vec_to_array2(&val_x_vec);
-            let post_meta_preds = self.primary.predict_proba(val_x_array.view())?;
-            let post_meta_pr_auc = calculate_pr_auc(&val_y, post_meta_preds.as_slice().unwrap());
-
-            // ROLLBACK if performance degraded by more than 2%
-            let performance_threshold = 0.98;
-            if post_meta_pr_auc < checkpoint_pr_auc * performance_threshold {
-                if verbose {
-                    println!("Rollback: metamorphosis degraded performance");
-                    println!(
-                        "     Before: {:.4}, After: {:.4}",
-                        checkpoint_pr_auc, post_meta_pr_auc
-                    );
-                    println!("     Restoring {} trees", checkpoint_trees.len());
-                }
-                self.primary.trees = checkpoint_trees;
-                self.state = SystemState::Normal;
-                self.consecutive_vulnerable_checks = 0;
-                self.adversary.recent_vulnerabilities.clear();
-                return Ok(());
-            }
-
-            // SUCCESS: Update baseline with new performance
-            self.baseline_pr_auc = post_meta_pr_auc;
-
-            if verbose {
-                println!(
-                    "Performance maintained: {:.4} -> {:.4}",
-                    checkpoint_pr_auc, post_meta_pr_auc
-                );
-            }
-        }
-
-        self.metamorphosis_count += 1;
         self.state = SystemState::Normal;
         self.consecutive_vulnerable_checks = 0;
-        self.adversary.recent_vulnerabilities.clear();
-
-        let metamorphosis_time = metamorphosis_start.elapsed();
-
-        if verbose {
-            println!("Metamorphosis complete");
-            println!("  - Active trees: {}", self.primary.trees.len());
-            println!("  - Total metamorphoses: {}", self.metamorphosis_count);
-            println!("  - Took: {:.2}s", metamorphosis_time.as_secs_f64());
-            println!();
-        }
-
         Ok(())
     }
 
-    // train new trees on recent data from the buffer
+    #[allow(dead_code)] // Preserve the isolated incremental arithmetic witnesses.
     fn add_incremental_trees(&mut self, n_trees: usize, verbose: bool) -> Result<usize, String> {
         let buffer_x_vec: Vec<Vec<f64>> = self.recent_x.iter().cloned().collect();
         let buffer_y: Vec<f64> = self.recent_y.iter().cloned().collect();
@@ -617,6 +521,8 @@ impl AdversarialLivingBooster {
                 .map(|&i| histogram_builder.n_bins_per_feature[i])
                 .collect(),
             feature_elimination_threshold: 0.01,
+            #[cfg(feature = "restricted")]
+            release: false,
         };
 
         let mut trees_added = 0;
@@ -696,4 +602,40 @@ fn vec_to_array2(rows: &[Vec<f64>]) -> Array2<f64> {
         }
     }
     arr
+}
+
+#[cfg(test)]
+mod m005_legacy_abstention {
+    use super::*;
+    #[test]
+    fn timestamp_free_classifier_monitor_retains_incumbent_and_refit_resets_epoch() {
+        let x = Array2::from_shape_fn(
+            (128, 2),
+            |(i, j)| if j == 0 { i as f64 } else { (i % 2) as f64 },
+        );
+        let y = x.column(1).to_owned();
+        let mut m = AdversarialLivingBooster::new(x.view(), y.view());
+        m.primary.n_estimators = 3;
+        m.primary.max_depth = 2;
+        m.primary.min_samples_split = 2;
+        m.primary.subsample = 1.;
+        m.primary.colsample_bytree = 1.;
+        m.primary.random_seed = Some(42);
+        m.fit_initial(x.view(), y.view(), None, false).unwrap();
+        let before = m.predict_proba(x.view()).unwrap();
+        let bytes = serde_json::to_vec(&m.primary).unwrap();
+        m.state = SystemState::Metamorphosis;
+        m.observe_batch(x.view(), y.view(), false).unwrap();
+        assert_eq!(m.get_state(), SystemState::Normal);
+        assert_eq!(m.get_metamorphosis_count(), 0);
+        assert_eq!(m.predict_proba(x.view()).unwrap(), before);
+        assert_eq!(serde_json::to_vec(&m.primary).unwrap(), bytes);
+        let recovered: OptimizedPKBoostShannon = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(recovered.predict_proba(x.view()).unwrap(), before);
+        assert!(!m.recent_x.is_empty());
+        m.fit_initial(x.view(), y.view(), None, false).unwrap();
+        assert!(m.recent_x.is_empty() && m.recent_y.is_empty() && m.recent_pr_aucs.is_empty());
+        assert_eq!(m.observations_count, 0);
+        assert_eq!(m.baseline_pr_auc, 0.);
+    }
 }

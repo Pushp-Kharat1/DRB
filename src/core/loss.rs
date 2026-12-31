@@ -17,7 +17,8 @@ impl OptimizedShannonLoss {
     pub fn init_score(&self, y: &[f64]) -> f64 {
         let pos = y.iter().filter(|&&v| v > 0.5).count() as f64;
         let neg = y.len() as f64 - pos;
-        (pos / neg.max(1.0)).ln()
+        // Preserve both-class fits and permit valid one-class specialists.
+        (pos.max(1.0) / neg.max(1.0)).ln()
     }
 
     /// OPTIMIZED: In-place gradient and hessian calculation
@@ -210,5 +211,19 @@ mod tests {
         let y_pred = vec![0.0, 0.69, 1.10]; // log(1), log(2), log(3)
         let loss = PoissonLoss::loss(&y_true, &y_pred);
         assert!(loss < 0.5); // Should be small for good predictions
+    }
+}
+
+#[cfg(test)]
+mod phase3_oneclass_finite {
+    use super::*;
+    #[test]
+    fn finite_symmetric_oneclass_intercepts() {
+        let loss = OptimizedShannonLoss::new();
+        let a = loss.init_score(&[0.0; 32]);
+        let b = loss.init_score(&[1.0; 32]);
+        assert!(a.is_finite() && b.is_finite());
+        assert!((a + b).abs() < 1e-14);
+        assert_eq!(loss.init_score(&[0.0, 1.0]), 0.0);
     }
 }

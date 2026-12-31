@@ -1,73 +1,62 @@
-# Rust
+# Build/install output (Cargo.lock remains tracked)
 /target/
-**/*.rs.bk
+/dist/
+/dist-compat/
+/build/
+*.whl
 *.pdb
-Cargo.lock
+*.so
+*.dll
+*.dylib
+*.exe
+**/*.rs.bk
+*.egg-info/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
 
-# IDE
+# Local data and generated benchmarking results; tracked test fixtures exempt
+/data/
+/raw_data/
+/temp/
+/benchmark results/
+/benchmarks/results/
+/benchmarks/raw/
+/benchmarks/artifacts/
+*.log
+*.tmp
+*.temp
+profile.json.gz
+!/tests/fixtures/**
+!/benchmarks/fixtures/**
+
+# Local editors and operating systems
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
-
-# OS
 .DS_Store
 Thumbs.db
-
-# Data files - exclude all datasets
-data/*.csv
-raw_data/*.csv
-*.pkl
-*.zip
-*.xlsx
-
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-.Python
-*.so
-.pytest_cache/
-.ipynb_checkpoints/
-
-# Logs
-*.log
-
-# Temporary files
-*.tmp
-*.temp
-/benchmark_perf.py
-/HANDOFF_FOR_NEW_AGENT.md
-/codex-scripts/
-/codex-scripts/engineering/INTERNAL_RELEASE_HISTORY.md
-
-# Build artifacts
-*.exe
-*.dll
-*.dylib
-
-# Documentation build
 /docs/_build/
 /site/
-FEATURE_LIST_PROGRESSIVE_PRECISION.md
-.gitignore
-NEXT_STEPS_COMPLETED.md
-.gitignore
-PROGRESSIVE_PRECISION_SUMMARY.md
-PROGRESSIVE_PRECISION_RESULTS.md
-three_way_comparison.csv
-THREEWAY_COMPARISON_RESULTS.md
-docs/PROGRESSIVE_PRECISION.md
-temp/val.csv
-temp/test_drift.csv
-.gitignore
-temp/train.csv
-temp/test.csv
-compare_16_drift_scenarios.py
-rust_code_with_structure.txt
-.gitignore
-all_rust_code.txt
-alb_metrics.csv
 
-all_rust_code.txt
+# Research archives, generated outputs and private local configuration
+*.zip
+*.tar.gz
+*.npz
+*.npy
+*.pkl
+*.xlsx
+.env
+.env.*
+!.env.example
+/benchmarks/out/
+/benchmarks/measurements/
+!/tests/fixtures/**
+!/benchmarks/fixtures/**

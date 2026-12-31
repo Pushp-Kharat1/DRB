@@ -22,8 +22,8 @@ X, y = make_classification(n_samples=1000, weights=[0.95, 0.05], random_state=42
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
 # Basic usage
-model = PKBoostClassifier(auto_tune=True, verbose=True)
-model.fit(X_train, y_train)
+model = PKBoostClassifier(auto=True)
+model.fit(X_train, y_train, verbose=True)
 y_pred = model.predict(X_test)
 print(f"Accuracy: {model.score(X_test, y_test):.4f}")
 
@@ -33,7 +33,7 @@ param_grid = {
     'learning_rate': [0.01, 0.05, 0.1],
     'max_depth': [4, 6, 8]
 }
-grid = GridSearchCV(PKBoostClassifier(auto_tune=False), param_grid, cv=3, scoring='roc_auc')
+grid = GridSearchCV(PKBoostClassifier(auto=False), param_grid, cv=3, scoring='roc_auc')
 grid.fit(X_train, y_train)
 print(f"Best params: {grid.best_params_}")
 ```
@@ -47,7 +47,7 @@ from sklearn.datasets import make_regression
 X, y = make_regression(n_samples=1000, n_features=10, random_state=42)
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
 
-model = PKBoostRegressor(auto_tune=True)
+model = PKBoostRegressor(auto=True)
 model.fit(X_train, y_train)
 print(f"R² Score: {model.score(X_test, y_test):.4f}")
 ```
@@ -75,7 +75,7 @@ from pkboost_sklearn import PKBoostClassifier
 
 pipeline = Pipeline([
     ('scaler', StandardScaler()),
-    ('classifier', PKBoostClassifier(auto_tune=True))
+    ('classifier', PKBoostClassifier(auto=True))
 ])
 
 pipeline.fit(X_train, y_train)
@@ -84,7 +84,7 @@ y_pred = pipeline.predict(X_test)
 
 ## API Compatibility
 
-All wrappers implement standard scikit-learn interfaces:
+Static wrappers provide these scikit-learn-style interfaces:
 
 - `fit(X, y, eval_set=None)` - Train the model
 - `predict(X)` - Make predictions
@@ -96,7 +96,9 @@ Compatible with:
 - `GridSearchCV` / `RandomizedSearchCV`
 - `cross_val_score` / `cross_validate`
 - `Pipeline`
-- All sklearn metrics and utilities
+- Ordinary classification ROC-AUC and regression R² scoring
+
+Compatibility is limited to the versions and estimator contracts actually tested. Per-row fit weights are not exposed by the native interfaces, and the regression seed is not exposed. Both native regression constructor forms auto-configure; the legacy auto/auto_tune flag does not select a manual implementation. Binary decision_function returns centered probability (predict_proba(X)[:, 1] - 0.5). Adaptive observation and autonomous promotion remain experimental and require independent review; ordinary initial fitting and static predictions do not qualify those paths.
 
 ## Differences from Direct API
 
@@ -112,7 +114,7 @@ Compatible with:
 
 ## Serialization
 
-You can save and load models using the built-in methods or standard Python pickling.
+The primary binary classifier supports native JSON save/load and standard Python pickling. Other wrappers do not yet have a qualified native persistence contract.
 
 ### Save and Load
 
@@ -127,7 +129,7 @@ loaded = PKBoostClassifier.load_model('model.json', classes=['cat', 'dog'])
 
 ### Pickle Support
 
-PKBoost wrappers fully support Python's `pickle` and `joblib` for serialization, making them compatible with tools like `GridSearchCV`'s `n_jobs` parameter.
+The primary binary classifier supports Python's `pickle` and `joblib` with its native byte serialization. Cross-version migration requires review and the exact originating artifact; native JSON contains the classifier model, not original wrapper label metadata.
 
 ```python
 import pickle
@@ -144,3 +146,6 @@ with open('model.pkl', 'rb') as f:
 ## License
 
 The wrapper follows the repository's current license terms. See [LICENSE](../LICENSE), [LICENSE-GPL](../LICENSE-GPL), and [Cargo.toml](../Cargo.toml); the repository does not declare an MIT license.
+
+
+Importing this package does not make an online update check. Preserve the exact installed private or released artifact; no legacy package replacement is recommended automatically.

@@ -44,18 +44,28 @@ Adaptive Learning (streaming):
 __version__ = "2.2.0"
 __author__ = "Pushp Kharat"
 
-from .sklearn_interface import (
-    PKBoostClassifier,
-    PKBoostRegressor,
-    PKBoostAdaptiveClassifier
-)
+import pkboost as _native
+if getattr(_native, "RESTRICTED_V1", False):
+    from importlib.metadata import version
+    __version__ = version("pkboost")
+    from . import sklearn_interface
+    from ._restricted import PKBoostClassifier, PKBoostRegressor
+    __all__ = ["PKBoostClassifier", "PKBoostRegressor"]
+else:
+    from .sklearn_interface import (
+        PKBoostClassifier,
+        PKBoostRegressor,
+        PKBoostAdaptiveClassifier
+    )
+    from .multiclass import PKBoostMultiClass
 
-__all__ = [
-    'PKBoostClassifier',
-    'PKBoostRegressor',
-    'PKBoostAdaptiveClassifier',
-    '__version__',
-]
+    __all__ = [
+        'PKBoostClassifier',
+        'PKBoostRegressor',
+        'PKBoostAdaptiveClassifier',
+        'PKBoostMultiClass',
+        '__version__',
+    ]
 
 
 def get_config():
@@ -88,30 +98,9 @@ def show_versions():
 
 
 def check_for_updates():
-    """Check PyPI for a newer version of PKBoost."""
-    try:
-        from urllib.request import urlopen, Request
-        import json
-        
-        # Use a short timeout to prevent blocking application startup
-        pkg_name = "pkboost"
-        url = f"https://pypi.org/pypi/{pkg_name}/json"
-        req = Request(url, headers={'User-Agent': f'pkboost-{__version__}'})
-        
-        with urlopen(req, timeout=2) as response:
-            data = json.load(response)
-            latest_version = data['info']['version']
-            
-        if latest_version != __version__:
-            # specific logic to parse semantic versions could be added here
-            # for now, simple string inequality handles most cases including major bumps
-            print(f"A new version of {pkg_name} is available: {latest_version}")
-            print(f"   Current version: {__version__}")
-            print(f"   Run: pip install --upgrade {pkg_name}")
-            
-    except Exception:
-        # Silently fail if offline, timeout, or other errors to be non-intrusive
-        pass
+    """Legacy compatibility hook. Version checks are intentionally disabled.
 
-# Check for updates on import
-check_for_updates()
+    No network request or installation recommendation is made. Check the
+    release channel that supplied the exact installed artifact.
+    """
+    return None

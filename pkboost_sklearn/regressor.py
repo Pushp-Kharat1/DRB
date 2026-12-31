@@ -3,20 +3,21 @@
 import numpy as np
 from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.utils.validation import check_X_y, check_array, check_is_fitted
+from .sklearn_interface import _validation_data, _prediction_data
 
 try:
-    from pkboost import PKBoostRegressorPy as _PKBoostRegressor
+    from pkboost import PKBoostRegressor as _PKBoostRegressor
 except ImportError:
-    raise ImportError("PKBoost not installed. Run: pip install pkboost")
+    raise ImportError("Native PKBoost extension is unavailable; verify the installed DRB artifact.")
 
 
-class PKBoostRegressor(BaseEstimator, RegressorMixin):
+class PKBoostRegressor(RegressorMixin, BaseEstimator):
     """Scikit-learn compatible PKBoost regressor.
     
     Parameters
     ----------
     auto_tune : bool, default=True
-        Automatically tune hyperparameters based on data.
+        Legacy flag; both exposed native constructors currently auto-configure.
     verbose : bool, default=False
         Enable verbose output during training.
     
@@ -47,29 +48,23 @@ class PKBoostRegressor(BaseEstimator, RegressorMixin):
         self : object
             Fitted estimator.
         """
-        X, y = check_X_y(X, y, dtype=np.float64, order='C')
-        self.n_features_in_ = X.shape[1]
+        X, y = check_X_y(X, y, dtype=np.float64, order='C', y_numeric=True)
+        n_features = X.shape[1]
+        x_val, y_val = _validation_data(eval_set, n_features)
         
         # Create model
         if self.auto_tune:
-            self._model = _PKBoostRegressor.auto()
+            model = _PKBoostRegressor.auto()
         else:
-            self._model = _PKBoostRegressor()
+            model = _PKBoostRegressor()
         
-        # Prepare eval_set
-        x_val, y_val = None, None
-        if eval_set is not None:
-            x_val, y_val = eval_set
-            x_val = check_array(x_val, dtype=np.float64, order='C')
-            y_val = np.ascontiguousarray(y_val, dtype=np.float64)
-        
-        # Fit
         X = np.ascontiguousarray(X, dtype=np.float64)
         y = np.ascontiguousarray(y, dtype=np.float64)
-        self._model.fit(X, y, x_val=x_val, y_val=y_val, verbose=self.verbose)
-        
+        model.fit(X, y, x_val=x_val, y_val=y_val, verbose=self.verbose)
+        self._model = model
+        self.n_features_in_ = n_features
         return self
-    
+
     def predict(self, X):
         """Predict target values.
         
@@ -83,12 +78,10 @@ class PKBoostRegressor(BaseEstimator, RegressorMixin):
         y_pred : ndarray of shape (n_samples,)
             Predicted values.
         """
-        check_is_fitted(self, ['_model'])
-        X = check_array(X, dtype=np.float64, order='C')
-        X = np.ascontiguousarray(X, dtype=np.float64)
+        X = _prediction_data(self, X)
         return self._model.predict(X)
     
-    def score(self, X, y):
+    def score(self, X, y, sample_weight=None):
         """Return the R² score.
         
         Parameters
@@ -104,4 +97,4 @@ class PKBoostRegressor(BaseEstimator, RegressorMixin):
             R² score.
         """
         from sklearn.metrics import r2_score
-        return r2_score(y, self.predict(X))
+        return r2_score(y, self.predict(X), sample_weight=sample_weight)

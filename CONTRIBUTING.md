@@ -21,12 +21,12 @@ By participating in this project, you agree to maintain a respectful and inclusi
 1. **Fork the repository** on GitHub
 2. **Clone your fork** locally:
    ```bash
-   git clone https://github.com/YOUR_USERNAME/pkboost.git
-   cd pkboost
+   git clone https://github.com/YOUR_USERNAME/DRB.git
+   cd DRB
    ```
 3. **Add the upstream remote**:
    ```bash
-   git remote add upstream https://github.com/Pushp-Kharat1/PkBoost.git
+   git remote add upstream https://github.com/Pushp-Kharat1/DRB.git
    ```
 
 ## How to Contribute
@@ -57,51 +57,33 @@ If you use AI assistance, follow [AGENTS.md](AGENTS.md) as a mandatory verificat
 
 ### Prerequisites
 
-- **Rust 1.70+** (install via [rustup](https://rustup.rs/))
-- **Python 3.8+** (for Python bindings testing)
+- **Rust 1.85.0** (supported floor for the locked Linux x86_64 build; test both this version and current stable; install via [rustup](https://rustup.rs/))
+- **CPython 3.12.16** (tested on Linux x86_64, NumPy 2.3.5 and scikit-learn 1.8.0; other advertised interpreters require independent qualification)
 - **8GB+ RAM** recommended for large dataset benchmarks
 
 ### Building
 
 ```bash
 # Debug build
-cargo build
+cargo build --locked
 
 # Release build (for benchmarks)
-cargo build --release
+cargo build --release --locked
 
-# Run tests
-cargo test
+# Run an explicitly reviewed ordinary-domain test case
+cargo test --locked --lib <approved-test-filter> -- --exact
 
 # Build documentation
-cargo doc --no-deps --open
+cargo doc --locked --no-deps --open
 ```
 
-### Running Benchmarks
+### Running benchmarks and verification
 
-```bash
-# Main benchmark
-cargo run --release --bin benchmark
+Use the repository's benchmark and approved ordinary-domain regression procedures. Record source commit, lock, compiler, actual artifact, seed, workload, threads, CPU affinity where available, repeated measurements and quality outputs. Do not compare a development build with an installed release as though they were the same artifact. Preserve negative results, and distinguish shared-machine local measurements from physical platform qualification. Do not run deliberately excluded historical cases without explicit maintainer approval.
 
-# Drift tests
-cargo run --release --bin test_drift
+### Python bindings
 
-# Multi-class benchmark
-cargo run --release --bin multiclass_benchmark
-```
-
-### Python Bindings
-
-```bash
-# Install maturin
-pip install maturin
-
-# Build and install locally
-maturin develop --release
-
-# Run Python tests
-python -m pytest tests/
-```
+Build in a fresh CPython 3.12 environment; see the [Python guide](docs/PYTHON_BINDINGS.md) for a locked wheel build and installation. Test the wheel that will be reviewed, not a different development import.
 
 ## Coding Standards
 
@@ -121,8 +103,10 @@ cargo fmt
 # Check for common mistakes
 cargo clippy
 
-# Run all checks before PR
-cargo fmt && cargo clippy && cargo test
+# Check formatting and compile without changing the lock
+cargo fmt --check
+cargo check --locked --all-targets
+# Run the approved test list for the affected surface separately.
 ```
 
 ### Documentation
@@ -134,7 +118,7 @@ cargo fmt && cargo clippy && cargo test
 ### Testing
 
 - Add tests for new functionality
-- Ensure existing tests pass
+- Run applicable existing tests; preserve exclusions and their approval requirements
 - Include both unit tests and integration tests where appropriate
 
 ## Pull Request Process
@@ -175,22 +159,22 @@ git push origin feature/your-feature-name
 
 Then open a Pull Request on GitHub with:
 - Clear title describing the change
-- Description of what and why
+- Description of what and why; list intentional learning changes separately from exact computational changes
 - Reference to related issues (if any)
-- Screenshots/benchmarks for performance changes
+- Reproduction commands and comparable benchmark evidence for performance changes; preserve prediction/reference parity and explain any divergence
 
 ### 5. Review Process
 
 - Maintainers will review your PR
 - Address any requested changes
-- Once approved, your PR will be merged
+- A maintainer explicitly decides whether integration or release is authorized; approval of a PR is not deployment permission.
 
 ## Reporting Issues
 
 ### Bug Reports
 
 Include:
-- PKBoost version (`cargo pkgid pkboost`)
+- DRB/PKBoost version (`cargo pkgid pkboost`)
 - Rust version (`rustc --version`)
 - Operating system
 - Minimal reproduction code

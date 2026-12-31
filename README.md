@@ -6,13 +6,10 @@
 
 **(Formerly PKBoost)**
 
-A Rust-native gradient boosting project for imbalanced data and changing distributions.
+A Rust-native gradient boosting library for tabular data, with classification, regression, and experimental drift monitoring.
 
-[![Rust](https://img.shields.io/badge/Rust-1.70%2B-black?style=for-the-badge)](https://www.rust-lang.org/)
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue?style=for-the-badge)](https://pypi.org/project/pkboost/)
-[![PyPI](https://img.shields.io/pypi/v/pkboost?style=for-the-badge)](https://pypi.org/project/pkboost/)
-[![Downloads](https://img.shields.io/pepy/dt/pkboost?style=for-the-badge)](https://pepy.tech/project/pkboost)
-[![License](https://img.shields.io/badge/License-GPLv3%20OR%20Apache--2.0-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust%20minimum-1.85.0-black?style=for-the-badge)](https://www.rust-lang.org/)
+[![License](https://img.shields.io/badge/License-Apache--2.0%20OR%20GPL--3.0--or--later-blue.svg)](LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17568991.svg)](https://doi.org/10.5281/zenodo.17568991)
 
 </div>
@@ -21,39 +18,26 @@ A Rust-native gradient boosting project for imbalanced data and changing distrib
 
 DRB combines histogram-based gradient boosting with Shannon entropy guidance, class-imbalance tools, and experimental components for detecting and responding to changing data. The project includes binary classification, one-vs-rest multiclass classification, and regression.
 
-The name has changed from **PKBoost** to **DRB (Drift-Resilient Booster)**. Existing Rust crate names, Python imports, and public class names still use `pkboost` or `PKBoost` so current users can continue using their code. The PyPI and download badges above refer to that legacy distribution.
+The intended Python distribution is `drb-rs`. Import `drb_rs` for native estimators or `drb_rs.sklearn` for scikit-learn adapters. The existing Rust crate identifier remains `pkboost` for downstream compatibility.
 
 ## Launch and benchmarks
 
-**Invited beta planned for January 2027.** The beta is planned under the `drb-rs` Python package name, with updated training, inference, memory, and model-quality benchmarks alongside it.
+**Expected invited beta: 14 January 2027. Target stable release: 20 February 2027.** Both dates are conditional on verification and release approval; neither is a release announcement. The planned distribution name is `drb-rs`; package-name migration is not yet a completed publication.
 
-The stable release is subject to correctness and compatibility checks. Historical experiments remain in the repository documentation; they are not presented here as current DRB results.
+The development source on main is under scrutiny and is not a qualified release. Historical experiments are not current performance claims. Fresh comparisons must identify the exact candidate artifact, workload, hardware, seed and evaluation protocol.
 
-## Capabilities
+## Restricted diagnostic
 
-| Area | Current implementation |
-| --- | --- |
-| Binary classification | Histogram-based boosting, class weighting, and ROC-AUC/PR-AUC metrics |
-| Multiclass classification | One-vs-rest models |
-| Regression | Gradient boosting with multiple loss options |
-| Missing numeric values | Median imputation during binning |
-| Drift response | Experimental monitoring and adaptive retraining |
-| Parallel execution | Rayon-based training paths |
-
-DRB's drift adaptation is still under validation. See the [release notes](RELEASE_NOTES.md) for the current engineering status.
+This build supports binary classification and explicit MSE regression with unit training weights and 32 bins. Multiclass, automatic configuration and adaptive training remain outside this profile. No external release or distribution of diagnostic wheels is approved.
 
 ## Get started
 
-The existing package remains available while the new name is prepared:
-
-```bash
-python -m pip install "pkboost[sklearn]"
-```
+Use the [local build instructions](docs/PYTHON_BINDINGS.md) in an isolated environment. This example uses the sklearn extra.
 
 ```python
 from sklearn.datasets import make_classification
 from sklearn.model_selection import train_test_split
-from pkboost_sklearn import PKBoostClassifier
+from drb_rs.sklearn import DRBClassifier
 
 X, y = make_classification(
     n_samples=2_000,
@@ -65,29 +49,33 @@ X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.2, stratify=y, random_state=42
 )
 
-model = PKBoostClassifier(n_estimators=100, random_state=42)
+model = DRBClassifier(n_estimators=100, random_state=42)
 model.fit(X_train, y_train)
 positive_class_probabilities = model.predict_proba(X_test)[:, 1]
 ```
 
-The Rust crate is still named `pkboost`; see the [Rust API documentation](https://docs.rs/pkboost) and the [Python package guide](docs/PYTHON_BINDINGS.md). The example uses the existing class names intentionally.
+For a source build of the reviewed branch, follow the [installation guide](docs/PYTHON_BINDINGS.md); do not assume the current PyPI wheel contains unreleased repairs.
+
+The Rust crate is still named `pkboost`; see the [Rust API documentation](https://docs.rs/pkboost) and the [Python package guide](docs/PYTHON_BINDINGS.md).
 
 ## Documentation
 
-- [Python package guide](docs/PYTHON_BINDINGS.md)
+- [Architecture and engineering scope](docs/ARCHITECTURE.md)
+- [Python package guide and installation](docs/PYTHON_BINDINGS.md)
 - [Multiclass guide](docs/MULTICLASS.md)
 - [Rust API documentation](https://docs.rs/pkboost)
 - [Release notes](RELEASE_NOTES.md)
+- [Benchmark methodology and execution](benchmarks/README.md)
 
-Historical PKBoost material: [feature catalog](docs/FEATURES.md), [benchmark reproduction guide](docs/BENCHMARK_REPRODUCTION.md), and [drift benchmark report](docs/DRIFT_BENCHMARK_REPORT.md). Current DRB comparisons will accompany the beta package.
+[Historical PKBoost material](docs/HISTORICAL.md) is preserved at the immutable public base revision, including prior unfavorable findings. It is not a performance or qualification statement about the pre-beta candidate.
 
 ## Contributing and license
 
-Contributions are welcome through [issues and pull requests](https://github.com/Pushp-Kharat1/PkBoost). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change.
+Contributions are welcome through [issues and pull requests](https://github.com/Pushp-Kharat1/DRB). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change.
 
 If you are using AI agents to contribute to DRB, please use [AGENTS.md](AGENTS.md) as a mandatory verification layer throughout implementation, testing, and pre-submission review. Contributors remain responsible for the correctness and integrity of all AI-assisted changes.
 
-The repository includes [Apache 2.0](LICENSE) and [GPLv3](LICENSE-GPL) license texts. Check the license terms applicable to the package you use.
+The repository includes [Apache 2.0](LICENSE) and [GPLv3](LICENSE-GPL) license texts. The intended project expression is `Apache-2.0 OR GPL-3.0-or-later`. See [NOTICE](NOTICE) for provenance limits. Check the license terms applicable to the package you use.
 
 ## Citation
 

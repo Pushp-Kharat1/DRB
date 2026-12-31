@@ -145,8 +145,6 @@ impl AdaptiveCompute {
             gradients.iter().map(|&g| f16::from_f64(g).to_f64()).sum()
         } else if max_grad < 1.0 {
             gradients.iter().map(|&g| bf16::from_f64(g).to_f64()).sum()
-        } else if max_grad < 1000.0 {
-            gradients.iter().copied().sum()
         } else {
             gradients.iter().copied().sum()
         }

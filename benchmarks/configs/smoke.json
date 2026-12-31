@@ -1,0 +1,1 @@
+{"role":"smoke","cases":["smoke"],"seeds":[17101],"threads":[1],"budgets":[10],"repetitions":1,"timeout_seconds":60}

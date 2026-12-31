@@ -1,0 +1,1 @@
+{"role":"diagnostic","cases":["balanced_low"],"seeds":[17201],"threads":[1],"budgets":[30],"repetitions":3,"timeout_seconds":300,"layout":"strided"}

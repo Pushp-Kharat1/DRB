@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "seed_roles": {
+    "diagnostic": [
+      17201,
+      17202,
+      17203
+    ],
+    "smoke": [
+      17101
+    ]
+  },
+  "repetitions": 5,
+  "budgets": [
+    10,
+    30,
+    100,
+    200
+  ],
+  "threads": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "cases": [
+    {
+      "id": "smoke",
+      "kind": "binary",
+      "rows": 320,
+      "features": 8,
+      "prevalence": 0.5,
+      "depth": 3
+    },
+    {
+      "id": "balanced_low",
+      "kind": "binary",
+      "rows": 20000,
+      "features": 8,
+      "prevalence": 0.5,
+      "depth": 4
+    },
+    {
+      "id": "moderate",
+      "kind": "binary",
+      "rows": 30000,
+      "features": 32,
+      "prevalence": 0.1,
+      "depth": 6
+    },
+    {
+      "id": "rare",
+      "kind": "binary",
+      "rows": 100000,
+      "features": 16,
+      "prevalence": 0.002,
+      "depth": 6
+    },
+    {
+      "id": "wide",
+      "kind": "binary",
+      "rows": 12000,
+      "features": 256,
+      "prevalence": 0.5,
+      "depth": 4
+    },
+    {
+      "id": "large",
+      "kind": "binary",
+      "rows": 200000,
+      "features": 16,
+      "prevalence": 0.5,
+      "depth": 6
+    },
+    {
+      "id": "sparse",
+      "kind": "binary",
+      "rows": 30000,
+      "features": 64,
+      "prevalence": 0.1,
+      "depth": 6,
+      "zero_fraction": 0.9
+    },
+    {
+      "id": "missing",
+      "kind": "binary",
+      "rows": 30000,
+      "features": 32,
+      "prevalence": 0.1,
+      "depth": 6,
+      "missing_fraction": 0.15
+    },
+    {
+      "id": "multi",
+      "kind": "multiclass",
+      "rows": 3000,
+      "features": 16,
+      "classes": 3,
+      "depth": 4
+    },
+    {
+      "id": "regress",
+      "kind": "regression",
+      "rows": 2500,
+      "features": 16,
+      "depth": 4
+    },
+    {
+      "id": "breast_cancer",
+      "kind": "binary",
+      "dataset": "breast_cancer",
+      "depth": 4
+    },
+    {
+      "id": "diabetes",
+      "kind": "regression",
+      "dataset": "diabetes",
+      "depth": 4
+    },
+    {
+      "id": "wine",
+      "kind": "multiclass",
+      "dataset": "wine",
+      "classes": 3,
+      "depth": 4
+    }
+  ],
+  "quality_thresholds": {
+    "binary": {
+      "roc_auc_min": 0.75,
+      "ap_over_prevalence_min": 2.0,
+      "ap_threshold_cap": 0.95
+    },
+    "multiclass": {
+      "accuracy_min": 0.7
+    },
+    "regression": {
+      "rmse_over_train_mean_baseline_max": 0.8
+    }
+  },
+  "limits": {
+    "rows": 400000,
+    "feature_values": 8000000,
+    "timeout_seconds": 300,
+    "max_concurrent_trials": 1
+  },
+  "fixed_params": {
+    "learning_rate": 0.05,
+    "subsample": 1.0,
+    "colsample_bytree": 1.0,
+    "reg_lambda": 1.0,
+    "min_samples_split": 20,
+    "min_child_weight": 1.0
+  }
+}

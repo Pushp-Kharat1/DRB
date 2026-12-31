@@ -10,6 +10,7 @@ use ndarray::ArrayView1;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
+#[cfg(any(test, not(feature = "restricted")))]
 use std::collections::HashSet;
 #[cfg(feature = "codex-node-order-instrumentation")]
 use std::fs::{File, OpenOptions};
@@ -114,16 +115,52 @@ impl Default for HistSplitResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "restricted", serde(deny_unknown_fields))]
 pub struct OptimizedTreeShannon {
     max_depth: usize,
     // Struct of Arrays (SoA) - excellent for cache locality
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     node_types: Vec<u8>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     leaf_values: Vec<f64>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     split_features: Vec<usize>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     split_thresholds: Vec<i16>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     left_children: Vec<usize>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,131072>")
+    )]
     right_children: Vec<usize>,
+    #[cfg_attr(
+        feature = "restricted",
+        serde(deserialize_with = "crate::restricted::decode::bounded::<_,_,4096>")
+    )]
     pub feature_indices: Vec<usize>,
+}
+
+// Keep aligned target and derivative inputs in one borrowed group.
+pub(crate) struct TrainingRows<T> {
+    pub(crate) y: T,
+    pub(crate) grad: T,
+    pub(crate) hess: T,
 }
 
 impl OptimizedTreeShannon {
@@ -138,6 +175,16 @@ impl OptimizedTreeShannon {
             left_children: vec![0; max_nodes],
             right_children: vec![0; max_nodes],
             feature_indices: Vec::new(),
+        }
+    }
+
+    /// Scale terminal values so an adaptive tree can be stored under the
+    /// ensemble's single learning-rate coefficient without changing that coefficient.
+    pub(crate) fn scale_leaf_values(&mut self, factor: f64) {
+        for (kind, value) in self.node_types.iter().zip(self.leaf_values.iter_mut()) {
+            if *kind == 1 {
+                *value *= factor;
+            }
         }
     }
 
@@ -164,6 +211,7 @@ impl OptimizedTreeShannon {
     }
 
     #[inline(always)]
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn predict_single(&self, x_binned_row: &[i16]) -> f64 {
         let mut current_node_index = 0;
 
@@ -221,6 +269,7 @@ impl OptimizedTreeShannon {
     }
 
     // OPTIMIZATION: Batch prediction with SIMD-friendly memory access
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn predict_batch(
         &self,
         transposed_data: &TransposedData,
@@ -240,6 +289,7 @@ impl OptimizedTreeShannon {
         }
     }
 
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn count_splits_on_features(&self, features: &[usize]) -> usize {
         let feature_set: HashSet<_> = features.iter().copied().collect();
         self.node_types
@@ -255,6 +305,7 @@ impl OptimizedTreeShannon {
         self.node_types.iter().filter(|&&t| t == 2).count()
     }
 
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn feature_dependency_score(&self, features: &[usize]) -> f64 {
         let total = self.count_total_splits();
         if total == 0 {
@@ -277,6 +328,7 @@ impl OptimizedTreeShannon {
         features
     }
 
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn fit_optimized(
         &mut self,
         transposed_data: &TransposedData,
@@ -289,9 +341,7 @@ impl OptimizedTreeShannon {
     ) {
         self.fit_optimized_internal(
             transposed_data,
-            y,
-            grad,
-            hess,
+            TrainingRows { y, grad, hess },
             sample_indices,
             feature_indices,
             params,
@@ -299,6 +349,7 @@ impl OptimizedTreeShannon {
         );
     }
 
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn fit_optimized_with_predictions(
         &mut self,
         transposed_data: &TransposedData,
@@ -312,9 +363,7 @@ impl OptimizedTreeShannon {
     ) {
         self.fit_optimized_internal(
             transposed_data,
-            y,
-            grad,
-            hess,
+            TrainingRows { y, grad, hess },
             sample_indices,
             feature_indices,
             params,
@@ -322,17 +371,16 @@ impl OptimizedTreeShannon {
         );
     }
 
-    fn fit_optimized_internal(
+    pub(crate) fn fit_optimized_internal(
         &mut self,
         transposed_data: &TransposedData,
-        y: &[f64],
-        grad: &[f64],
-        hess: &[f64],
+        rows: TrainingRows<&[f64]>,
         sample_indices: &[usize],
         feature_indices: &[usize],
         params: &TreeParams,
         mut tree_preds: Option<&mut [f64]>,
     ) {
+        let TrainingRows { y, grad, hess } = rows;
         if transposed_data.n_samples == 0 || sample_indices.is_empty() {
             return;
         }
@@ -356,9 +404,11 @@ impl OptimizedTreeShannon {
         let root_hists = build_hists_optimized(
             &self.feature_indices,
             transposed_data,
-            &y_view,
-            &grad_view,
-            &hess_view,
+            TrainingRows {
+                y: &y_view,
+                grad: &grad_view,
+                hess: &hess_view,
+            },
             sample_indices,
             params,
             true,
@@ -399,9 +449,11 @@ impl OptimizedTreeShannon {
                             task,
                             feature_indices,
                             transposed_data,
-                            &y_view,
-                            &grad_view,
-                            &hess_view,
+                            TrainingRows {
+                                y: &y_view,
+                                grad: &grad_view,
+                                hess: &hess_view,
+                            },
                             params,
                             max_depth,
                             parallel_features,
@@ -416,9 +468,11 @@ impl OptimizedTreeShannon {
                             task,
                             feature_indices,
                             transposed_data,
-                            &y_view,
-                            &grad_view,
-                            &hess_view,
+                            TrainingRows {
+                                y: &y_view,
+                                grad: &grad_view,
+                                hess: &hess_view,
+                            },
                             params,
                             max_depth,
                             parallel_features,
@@ -549,6 +603,9 @@ pub struct TreeParams {
     pub mi_weight: f64,
     pub n_bins_per_feature: Vec<usize>,
     pub feature_elimination_threshold: f64,
+    #[cfg(feature = "restricted")]
+    #[serde(skip)]
+    pub(crate) release: bool,
 }
 
 impl Default for TreeParams {
@@ -561,6 +618,8 @@ impl Default for TreeParams {
             mi_weight: 0.3,
             n_bins_per_feature: Vec::new(),
             feature_elimination_threshold: 0.01,
+            #[cfg(feature = "restricted")]
+            release: false,
         }
     }
 }
@@ -595,7 +654,8 @@ impl StatsPool {
             .map(|mut buf| {
                 buf.clear();
                 if buf.capacity() < capacity {
-                    buf.reserve(capacity - buf.capacity());
+                    // reserve_exact is relative to length, now zero.
+                    buf.reserve_exact(capacity);
                 }
                 buf
             })
@@ -627,7 +687,8 @@ impl IndexPool {
             .map(|mut buf| {
                 buf.clear();
                 if buf.capacity() < capacity {
-                    buf.reserve(capacity - buf.capacity());
+                    // reserve_exact is relative to length, now zero.
+                    buf.reserve_exact(capacity);
                 }
                 buf
             })
@@ -669,7 +730,7 @@ fn partition_into_optimized(
 
     unsafe {
         for &i in indices {
-            let val = *feature_values.get_unchecked(i);
+            let val = feature_values[i];
             let goes_left = (val <= thresh_u8) as usize;
             let goes_right = goes_left ^ 1;
 
@@ -707,13 +768,16 @@ fn process_split_task(
     task: SplitTask,
     feature_indices: &[usize],
     transposed_data: &TransposedData,
-    y_view: &ArrayView1<f64>,
-    grad_view: &ArrayView1<f64>,
-    hess_view: &ArrayView1<f64>,
+    rows: TrainingRows<&ArrayView1<f64>>,
     params: &TreeParams,
     max_depth: usize,
     parallel_features: bool,
 ) -> NodeProcessResult {
+    let TrainingRows {
+        y: y_view,
+        grad: grad_view,
+        hess: hess_view,
+    } = rows;
     #[cfg(feature = "codex-node-order-instrumentation")]
     record_node_index_order(task.node_index, task.depth, &task.sample_indices);
     let n_samples = task.sample_indices.len();
@@ -724,7 +788,11 @@ fn process_split_task(
             .fold((0.0, 0.0, 0.0, 0.0), |(g, h, y, n), b| {
                 (g + b[0], h + b[1], y + b[2], n + b[3])
             });
-        let parent_entropy = calculate_shannon_entropy(n_total - y_total, y_total);
+        let parent_entropy = if params.mi_weight == 0.0 {
+            0.0
+        } else {
+            calculate_shannon_entropy(n_total - y_total, y_total)
+        };
         PrecomputedSums {
             g_total,
             h_total,
@@ -806,9 +874,11 @@ fn process_split_task(
         let smaller_hists = build_hists_optimized(
             feature_indices,
             transposed_data,
-            y_view,
-            grad_view,
-            hess_view,
+            TrainingRows {
+                y: y_view,
+                grad: grad_view,
+                hess: hess_view,
+            },
             &left_indices,
             params,
             parallel_features,
@@ -833,9 +903,11 @@ fn process_split_task(
         let smaller_hists = build_hists_optimized(
             feature_indices,
             transposed_data,
-            y_view,
-            grad_view,
-            hess_view,
+            TrainingRows {
+                y: y_view,
+                grad: grad_view,
+                hess: hess_view,
+            },
             &right_indices,
             params,
             parallel_features,
@@ -874,13 +946,12 @@ fn process_split_task(
 fn build_hists_optimized(
     feature_indices: &[usize],
     transposed_data: &TransposedData,
-    y: &ArrayView1<f64>,
-    grad: &ArrayView1<f64>,
-    hess: &ArrayView1<f64>,
+    rows: TrainingRows<&ArrayView1<f64>>,
     indices: &[usize],
     params: &TreeParams,
     parallel_features: bool,
 ) -> Vec<CachedHistogram> {
+    let TrainingRows { y, grad, hess } = rows;
     // Parallel threshold: balance overhead vs speedup
     let use_parallel = parallel_features && feature_indices.len() >= 4 && indices.len() >= 10000;
 
@@ -1089,10 +1160,20 @@ fn find_best_split_cached_optimized(
             continue;
         }
 
+        #[cfg(feature = "restricted")]
+        if params.release && (hl + reg_lambda <= 0.0 || hr + reg_lambda <= 0.0 || hr < 0.0) {
+            continue;
+        }
         let left_score = gl * gl / (hl + reg_lambda);
         let right_score = gr * gr / (hr + reg_lambda);
         let newton_gain = 0.5 * (left_score + right_score - parent_score) - gamma;
 
+        // Entropy ranks Newton-eligible candidates only. Keep the historical
+        // per-feature scan, strict tie rule and final combined threshold.
+        #[cfg(feature = "restricted")]
+        if params.release && (!newton_gain.is_finite() || newton_gain <= 0.0) {
+            continue;
+        }
         let combined_gain = if use_entropy && newton_gain > best_split.best_gain * 0.9 {
             let left_entropy = calculate_shannon_entropy(n_left - y_left, y_left);
             let right_entropy = calculate_shannon_entropy(
@@ -1184,9 +1265,11 @@ mod tests {
                 build_hists_optimized(
                     &feats,
                     &t,
-                    &y.view(),
-                    &g.view(),
-                    &h.view(),
+                    TrainingRows {
+                        y: &y.view(),
+                        grad: &g.view(),
+                        hess: &h.view(),
+                    },
                     idx,
                     &params,
                     true,
@@ -1250,4 +1333,189 @@ mod tests {
             );
         }
     }
+}
+
+#[cfg(feature = "restricted")]
+impl OptimizedTreeShannon {
+    pub(crate) fn release_slots(&self) -> Option<usize> {
+        let depth = self.max_depth;
+        if !(1..=16).contains(&depth) {
+            return None;
+        }
+        let n = 1usize << (depth + 1);
+        if self.feature_indices.is_empty()
+            || [
+                self.node_types.len(),
+                self.leaf_values.len(),
+                self.split_features.len(),
+                self.split_thresholds.len(),
+                self.left_children.len(),
+                self.right_children.len(),
+            ]
+            .iter()
+            .any(|&len| len != n)
+        {
+            return None;
+        }
+        Some(n)
+    }
+    pub(crate) fn validate_release(&self, depth: usize, bins: &[usize]) -> bool {
+        let Some(n) = self.release_slots() else {
+            return false;
+        };
+        if depth != self.max_depth || self.feature_indices.len() > bins.len() {
+            return false;
+        }
+        // The level-wise producer allocates consecutive child pairs in
+        // indexed parent order, even when node work runs in parallel.
+        let mut next = 1;
+        for (i, &kind) in self.node_types.iter().enumerate() {
+            if kind == 2 {
+                if self.left_children[i] != next || self.right_children[i] != next + 1 {
+                    return false;
+                }
+                next += 2;
+            }
+        }
+        let mut selected = vec![false; bins.len()];
+        for &f in &self.feature_indices {
+            if f >= bins.len() || selected[f] {
+                return false;
+            }
+            selected[f] = true;
+        }
+        let mut seen = vec![false; n];
+        let mut todo = vec![(0, 0, Vec::<(usize, usize, usize)>::new())];
+        while let Some((i, level, mut path)) = todo.pop() {
+            if i >= n || seen[i] || level > depth {
+                return false;
+            }
+            seen[i] = true;
+            match self.node_types[i] {
+                1 if self.leaf_values[i].is_finite() => {}
+                2 => {
+                    let f = self.split_features[i];
+                    let t = self.split_thresholds[i];
+                    if f >= bins.len() || !selected[f] || t < 0 || t as usize + 1 >= bins[f] {
+                        return false;
+                    }
+                    let (lo, hi) = path
+                        .iter()
+                        .rev()
+                        .find(|r| r.0 == f)
+                        .map_or((0, bins[f]), |r| (r.1, r.2));
+                    let cut = t as usize + 1;
+                    if cut <= lo || cut >= hi {
+                        return false;
+                    }
+                    let mut left = path.clone();
+                    left.push((f, lo, cut));
+                    path.push((f, cut, hi));
+                    todo.push((self.left_children[i], level + 1, left));
+                    todo.push((self.right_children[i], level + 1, path));
+                }
+                _ => return false,
+            }
+        }
+        (0..n).all(|i| {
+            (seen[i] || self.node_types[i] == 0)
+                && (self.node_types[i] == 1 || self.leaf_values[i] == 0.0)
+                && (self.node_types[i] == 2
+                    || (self.split_features[i] == 0
+                        && self.split_thresholds[i] == 0
+                        && self.left_children[i] == 0
+                        && self.right_children[i] == 0))
+        })
+    }
+}
+
+#[cfg(all(test, feature = "restricted"))]
+#[test]
+fn newton_before_entropy() {
+    let hist = CachedHistogram {
+        bins: vec![[0.5, 0.25, 0., 1.], [-0.5, 0.25, 1., 1.]],
+    };
+    let sums = PrecomputedSums {
+        g_total: 0.,
+        h_total: 0.5,
+        y_total: 1.,
+        n_total: 2.,
+        parent_entropy: 1.,
+    };
+    let mut p = TreeParams {
+        min_samples_split: 2,
+        min_child_weight: 0.,
+        reg_lambda: 0.,
+        gamma: 1.1,
+        ..Default::default()
+    };
+    let gain = |p: &TreeParams| find_best_split_cached_optimized(&hist, &sums, p, 0).best_gain;
+    assert!((gain(&p) - 0.2).abs() < 1e-12);
+    p.release = true;
+    assert_eq!(gain(&p), f64::NEG_INFINITY);
+    p.gamma = 1.;
+    assert_eq!(gain(&p), f64::NEG_INFINITY);
+    p.gamma = 0.9;
+    assert!((gain(&p) - 0.4).abs() < 1e-12);
+    p.mi_weight = 0.;
+    assert!((gain(&p) - 0.1).abs() < 1e-12);
+}
+
+#[cfg(feature = "restricted")]
+impl OptimizedTreeShannon {
+    pub(crate) fn coefficients(&self) -> Vec<f64> {
+        self.node_types
+            .iter()
+            .zip(&self.leaf_values)
+            .filter_map(|(&kind, &value)| (kind == 1).then_some(value))
+            .collect()
+    }
+}
+
+#[cfg(all(test, feature = "restricted"))]
+#[test]
+fn entropy_order_controls() {
+    let select = |bins: [(usize, usize); 3], k: usize, gamma: f64, weight: f64| {
+        let n = (bins.iter().map(|(a, b)| a + b).sum::<usize>() * k) as f64;
+        let pos = (bins.iter().map(|(a, _)| a).sum::<usize>() * k) as f64;
+        let p = pos / n;
+        let hist = CachedHistogram {
+            bins: bins
+                .into_iter()
+                .map(|(a, b)| {
+                    let count = ((a + b) * k) as f64;
+                    [
+                        count * p - (a * k) as f64,
+                        count * p * (1. - p),
+                        (a * k) as f64,
+                        count,
+                    ]
+                })
+                .collect(),
+        };
+        let sums = PrecomputedSums {
+            n_total: n,
+            y_total: pos,
+            g_total: 0.,
+            h_total: n * p * (1. - p),
+            parent_entropy: calculate_shannon_entropy(n - pos, pos),
+        };
+        let params = TreeParams {
+            release: true,
+            min_samples_split: 2,
+            min_child_weight: 0.,
+            gamma,
+            reg_lambda: 0.,
+            mi_weight: weight,
+            ..Default::default()
+        };
+        find_best_split_cached_optimized(&hist, &sums, &params, 0).best_bin_idx
+    };
+    let a = [(0, 2), (1, 3), (3, 4)];
+    let b = [a[2], a[1], a[0]];
+    assert_eq!(select(a, 1, 0.5, 0.3), 0);
+    assert_eq!(select(b, 1, 0.5, 0.3), 0);
+    assert_eq!(select(b, 100, 0.5, 0.3), 1);
+    assert_eq!(select(b, 1, 0.5, 0.), 1);
+    assert_eq!(select([(0, 1), (1, 1), (1, 0)], 1, 0., 0.), 0);
 }
