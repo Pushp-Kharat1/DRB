@@ -9,7 +9,7 @@
 A Rust-native gradient boosting library for tabular data, with classification, regression, and experimental drift monitoring.
 
 [![Rust](https://img.shields.io/badge/Rust%20minimum-1.85.0-black?style=for-the-badge)](https://www.rust-lang.org/)
-[![License](https://img.shields.io/badge/License-GPLv3%20OR%20Apache--2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-Apache--2.0%20OR%20GPL--3.0--or--later-blue.svg)](LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17568991.svg)](https://doi.org/10.5281/zenodo.17568991)
 
 </div>
@@ -73,7 +73,7 @@ The Rust crate is still named `pkboost`; see the [Rust API documentation](https:
 
 Contributions are welcome through [issues and pull requests](https://github.com/Pushp-Kharat1/DRB). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change.
 
-The repository includes [Apache 2.0](LICENSE) and [GPLv3](LICENSE-GPL) license texts. Check the license terms applicable to the package you use.
+The repository includes [Apache 2.0](LICENSE) and [GPLv3](LICENSE-GPL) license texts. The intended project expression is `Apache-2.0 OR GPL-3.0-or-later`. See [NOTICE](NOTICE) for provenance limits. Check the license terms applicable to the package you use.
 
 ## Citation
 

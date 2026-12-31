@@ -2,7 +2,7 @@
 //!
 //! [![Crates.io](https://img.shields.io/crates/v/pkboost.svg)](https://crates.io/crates/pkboost)
 //! [![Documentation](https://docs.rs/pkboost/badge.svg)](https://docs.rs/pkboost)
-//! [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+//! SPDX-License-Identifier: Apache-2.0 OR GPL-3.0-or-later
 //!
 //! DRB is a Rust gradient boosting library with tools for class imbalance and
 //! experimental adaptation to changing data distributions. The crate and API
@@ -226,7 +226,7 @@
 //!
 //! ## License
 //!
-//! This project is dual licensed under the GPL-3.0 License and Apache 2.0, Authors may choose either.
+//! The intended project terms are Apache-2.0 OR GPL-3.0-or-later. See NOTICE.
 
 #[cfg(not(feature = "restricted"))]
 #[path = "runtime/adaptive_parallel.rs"]

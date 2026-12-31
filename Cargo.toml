@@ -49,7 +49,7 @@ categories = [
     "science",
     "algorithms",
 ]
-license = "GPL-3.0"
+license = "Apache-2.0 OR GPL-3.0-or-later"
 repository = "https://github.com/PushpKharat/DRB"
 
 [lib]
