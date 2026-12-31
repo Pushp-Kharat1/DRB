@@ -3,7 +3,8 @@
 
 use crate::metrics::calculate_shannon_entropy;
 use crate::optimized_data::{
-    gather_node_stats_into, gather_node_stats_par_into, CachedHistogram, TransposedData,
+    gather_node_stats_into_validated, gather_node_stats_par_into_validated, CachedHistogram,
+    TransposedData, ValidatedIndices,
 };
 use crate::profiler::{add_time, profile_start, GLOBAL_PROFILER};
 use ndarray::ArrayView1;
@@ -881,6 +882,8 @@ fn build_hists_optimized(
     params: &TreeParams,
     parallel_features: bool,
 ) -> Vec<CachedHistogram> {
+    // One immutable index token for all consumers in this node.
+    let checked = ValidatedIndices::new(indices);
     // Parallel threshold: balance overhead vs speedup
     let use_parallel = parallel_features && feature_indices.len() >= 4 && indices.len() >= 10000;
 
@@ -891,13 +894,12 @@ fn build_hists_optimized(
 
     if !use_ordered {
         let build = |(feat_idx_local, &actual_feat_idx): (usize, &usize)| {
-            CachedHistogram::build_vectorized(
-                transposed_data,
-                y,
+            transposed_data.build_histogram_vectorized_validated(
+                actual_feat_idx,
+                checked,
                 grad,
                 hess,
-                indices,
-                actual_feat_idx,
+                y,
                 params.n_bins_per_feature[feat_idx_local],
             )
         };
@@ -919,9 +921,9 @@ fn build_hists_optimized(
     let mut stats = STATS_POOL.with(|p| p.borrow_mut().acquire(indices.len()));
     let t_gather = profile_start();
     if indices.len() >= 8192 {
-        gather_node_stats_par_into(indices, g, h, yv, &mut stats);
+        gather_node_stats_par_into_validated(checked, g, h, yv, &mut stats);
     } else {
-        gather_node_stats_into(indices, g, h, yv, &mut stats);
+        gather_node_stats_into_validated(checked, g, h, yv, &mut stats);
     }
     add_time(&GLOBAL_PROFILER.hist_gather_ns, t_gather);
 
@@ -934,10 +936,10 @@ fn build_hists_optimized(
         let idx_b_local = pair_idx * 2 + 1;
         let actual_a = feature_indices[idx_a_local];
         let actual_b = feature_indices[idx_b_local];
-        transposed_data.build_histogram_ordered_pair(
+        transposed_data.build_histogram_ordered_pair_validated(
             actual_a,
             actual_b,
-            indices,
+            checked,
             &stats,
             params.n_bins_per_feature[idx_a_local],
             params.n_bins_per_feature[idx_b_local],
@@ -946,22 +948,39 @@ fn build_hists_optimized(
 
     let t_build = profile_start();
     let mut res: Vec<CachedHistogram> = Vec::with_capacity(n_feats);
-    if use_parallel {
-        let pairs: Vec<(CachedHistogram, CachedHistogram)> =
-            (0..num_pairs).into_par_iter().map(build_pair).collect();
-        for (ha, hb) in pairs {
+    let build_single = |local: usize| {
+        transposed_data.build_histogram_ordered_validated(
+            feature_indices[local],
+            checked,
+            &stats,
+            params.n_bins_per_feature[local],
+        )
+    };
+    let pair_jobs = num_pairs + usize::from(has_odd);
+    if use_parallel && pair_jobs < rayon::current_num_threads() {
+        // Pairing reduces stat traffic but can starve the Rayon pool when there
+        // are few features. In this case prefer one job per feature; each
+        // feature retains the exact original accumulation order.
+        res = (0..n_feats).into_par_iter().map(build_single).collect();
+    } else if use_parallel {
+        // Include a trailing odd feature in the same indexed parallel map
+        // instead of making all other workers wait for a serial tail.
+        let jobs: Vec<(CachedHistogram, Option<CachedHistogram>)> = (0..pair_jobs)
+            .into_par_iter()
+            .map(|job| {
+                if job < num_pairs {
+                    let (ha, hb) = build_pair(job);
+                    (ha, Some(hb))
+                } else {
+                    (build_single(n_feats - 1), None)
+                }
+            })
+            .collect();
+        for (ha, hb) in jobs {
             res.push(ha);
-            res.push(hb);
-        }
-        if has_odd {
-            let odd_idx_local = n_feats - 1;
-            let actual = feature_indices[odd_idx_local];
-            res.push(transposed_data.build_histogram_ordered(
-                actual,
-                indices,
-                &stats,
-                params.n_bins_per_feature[odd_idx_local],
-            ));
+            if let Some(hb) = hb {
+                res.push(hb);
+            }
         }
     } else {
         for p in 0..num_pairs {
@@ -970,14 +989,7 @@ fn build_hists_optimized(
             res.push(hb);
         }
         if has_odd {
-            let odd_idx_local = n_feats - 1;
-            let actual = feature_indices[odd_idx_local];
-            res.push(transposed_data.build_histogram_ordered(
-                actual,
-                indices,
-                &stats,
-                params.n_bins_per_feature[odd_idx_local],
-            ));
+            res.push(build_single(n_feats - 1));
         }
     }
     add_time(&GLOBAL_PROFILER.hist_build_ns, t_build);
