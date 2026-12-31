@@ -25,7 +25,7 @@ with zipfile.ZipFile(wheel) as z:
         assert Path(mod.__file__).resolve() in {Path(dist.locate_file(n)).resolve() for n in payload}
 root = Path(__file__).resolve().parent
 active = sorted(root.glob("restricted_*.py"))
-required = "costs files history identity installed interactions limits math named review smoke"
+required = "costs files history identity installed interactions limits math named review smoke serialization sklearn_serialization sklearn_compat"
 assert {f"restricted_{n}.py" for n in required.split()} <= {p.name for p in active}
 failed = []
 with tempfile.TemporaryDirectory() as tmp:
