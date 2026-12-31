@@ -157,10 +157,10 @@ pub struct OptimizedTreeShannon {
 }
 
 // Keep aligned target and derivative inputs in one borrowed group.
-struct TrainingRows<T> {
-    y: T,
-    grad: T,
-    hess: T,
+pub(crate) struct TrainingRows<T> {
+    pub(crate) y: T,
+    pub(crate) grad: T,
+    pub(crate) hess: T,
 }
 
 impl OptimizedTreeShannon {
@@ -328,6 +328,7 @@ impl OptimizedTreeShannon {
         features
     }
 
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn fit_optimized(
         &mut self,
         transposed_data: &TransposedData,
@@ -370,7 +371,7 @@ impl OptimizedTreeShannon {
         );
     }
 
-    fn fit_optimized_internal(
+    pub(crate) fn fit_optimized_internal(
         &mut self,
         transposed_data: &TransposedData,
         rows: TrainingRows<&[f64]>,

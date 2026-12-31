@@ -153,14 +153,17 @@ pub(super) fn train<const B: bool>(
             feature_elimination_threshold: 0.01,
         };
         let mut tree = OptimizedTreeShannon::new(c.max_depth);
-        tree.fit_optimized(
+        tree.fit_optimized_internal(
             &bins,
-            if B { y } else { &zeros },
-            &g,
-            &h,
+            crate::tree::TrainingRows {
+                y: if B { y } else { &zeros },
+                grad: &g,
+                hess: &h,
+            },
             &rows,
             &features,
             &params,
+            None,
         );
         require(
             tree.validate_release(c.max_depth, &histogram.n_bins_per_feature),
