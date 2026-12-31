@@ -2,7 +2,7 @@
 import hashlib, json, math, sys, time
 from pathlib import Path
 import numpy as np
-import pkboost as p
+import drb_rs as p
 assert Path(sys.prefix) in Path(p.__file__).resolve().parents
 assert p.RESTRICTED_V1
 cfg=dict(n_estimators=1,max_depth=1,min_samples_split=2,min_child_weight=.001,
@@ -11,7 +11,7 @@ def close(a,b,scale=1):
     np.testing.assert_allclose(a,b,rtol=2e-12,atol=256*np.finfo(float).eps*max(1.,scale))
 def fit(x,y,reg=False,**kw):
     args={**cfg,**kw}
-    m=p.PKBoostRegressor(objective='mse',**args) if reg else p.PKBoostClassifier(**args)
+    m=p.DRBRegressor(objective='mse',**args) if reg else p.DRBClassifier(**args)
     m.fit(x,y)
     return m
 def replay(model,x,y):
@@ -88,7 +88,7 @@ print('duplicate bins and subsampling pass')
 x=np.arange(256.).reshape(-1,1)
 y=((37*x[:,0])%101)/128.+.125
 for shift in [0.,1.,2.,1024.]:
-    m=p.PKBoostRegressor(objective='mse')
+    m=p.DRBRegressor(objective='mse')
     m.fit(x,y+shift)
     d,f=replay(m,x,y+shift)
     v=m.predict(x+.5)-shift
@@ -101,10 +101,10 @@ x=np.arange(48.).reshape(-1,1)
 y=np.sin(x[:,0]/5)+x[:,0]/20
 o=y.copy();o[::6]+=100
 for first,second in [(y,o),(o,y)]:
-    m=p.PKBoostRegressor(objective='mse')
+    m=p.DRBRegressor(objective='mse')
     m.fit(x,first)
     m.fit(x,second)
-    fresh=p.PKBoostRegressor(objective='mse')
+    fresh=p.DRBRegressor(objective='mse')
     fresh.fit(x,second)
     assert fresh.to_bytes()==m.to_bytes()
 print('PASS MSE refit both orders')

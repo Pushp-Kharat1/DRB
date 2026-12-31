@@ -208,7 +208,7 @@
 //! # }
 //! ```
 //!
-//! ## When to Use PKBoost
+//! ## When to Use DRB
 //!
 //! ** Good fit:**
 //! - Extreme class imbalance (<5% minority class)
@@ -222,7 +222,7 @@
 //!
 //! ## Author
 //!
-//! **Pushp Kharat** - [GitHub](https://github.com/Pushp-Kharat1/pkboost)
+//! **Pushp Kharat** - [GitHub](https://github.com/PushpKharat/DRB)
 //!
 //! ## License
 //!

@@ -79,19 +79,20 @@ jobs:
             numpy==2.3.5 scipy==1.17.0 scikit-learn==1.8.0 joblib==1.5.3 threadpoolctl==3.6.0 \
             pytest==9.2.0 pluggy==1.7.0 iniconfig==2.3.1 packaging==26.4 pygments==2.21.1
           "$RUNNER_TEMP/drb-smoke/bin/python" -m pip check
+          for probe in ci/restricted_*.py; do "$RUNNER_TEMP/drb-smoke/bin/python" -I "$probe"; done
           RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
             "$RUNNER_TEMP/drb-smoke/bin/python" ci/run_installed_ordinary.py
           "$RUNNER_TEMP/drb-smoke/bin/python" ci/run_engineering.py
           cd "$RUNNER_TEMP"
           drb-smoke/bin/python - <<'PY'
           import numpy as np
-          import pkboost
-          from pkboost_sklearn import PKBoostClassifier
+          import drb_rs
+          from drb_rs.sklearn import DRBClassifier
 
           rng = np.random.default_rng(42)
           x = rng.normal(size=(64, 4))
           y = (x[:, 0] > 0).astype(np.float64)
-          model = pkboost.PKBoostClassifier(
+          model = drb_rs.DRBClassifier(
               n_estimators=3, min_samples_split=4, random_seed=42
           )
           model.fit(x, y)
@@ -99,7 +100,7 @@ jobs:
           assert probabilities.shape == (64,)
           assert np.isfinite(probabilities).all()
           assert ((probabilities >= 0) & (probabilities <= 1)).all()
-          assert callable(PKBoostClassifier)
+          assert callable(DRBClassifier)
           print("DRB wheel install, import, fit and prediction passed")
           PY
       - name: Upload tested wheel
@@ -148,13 +149,13 @@ jobs:
           import sys
           import numpy as np
           import sklearn
-          from pkboost_sklearn import PKBoostClassifier
+          from drb_rs.sklearn import DRBClassifier
 
           print(sys.version, np.__version__, sklearn.__version__)
           rng = np.random.default_rng(42)
           x = rng.normal(size=(64, 4))
           y = (x[:, 0] > 0).astype(np.float64)
-          model = PKBoostClassifier(n_estimators=3, min_samples_split=4, random_state=42)
+          model = DRBClassifier(n_estimators=3, min_samples_split=4, random_state=42)
           model.fit(x, y)
           probabilities = np.asarray(model.predict_proba(x))
           assert probabilities.shape == (64, 2)

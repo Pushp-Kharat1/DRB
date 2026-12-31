@@ -2,11 +2,11 @@
 import json, tempfile, pickle
 from pathlib import Path
 import numpy as np
-import pkboost as p
-from pkboost_sklearn import PKBoostClassifier, PKBoostRegressor
+import drb_rs as p
+from drb_rs.sklearn import DRBClassifier, DRBRegressor
 x=np.column_stack([np.arange(40.), np.arange(40.)[::-1]])
 y=(x[:,0]>=20).astype(float)
-for cls,opts in [(PKBoostClassifier,{}),(PKBoostRegressor,dict(objective="mse"))]:
+for cls,opts in [(DRBClassifier,{}),(DRBRegressor,dict(objective="mse"))]:
     m=cls(n_estimators=1, max_depth=1, min_samples_split=2, random_state=42,
           subsample=1.,colsample_bytree=1.,**opts).fit(x,y,eval_set=(x,y))
     state=m.__getstate__()

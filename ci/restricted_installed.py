@@ -2,8 +2,8 @@
 from pathlib import Path
 import importlib, json, pickle, sys, tempfile
 import numpy as np
-import pkboost as n
-import pkboost_sklearn as sk
+import drb_rs as n
+import drb_rs.sklearn as sk
 from sklearn.base import clone
 from sklearn.pipeline import Pipeline
 
@@ -12,7 +12,7 @@ for mod in n, sk:
 x = np.arange(192.,dtype=float).reshape(96,2)
 y = (np.arange(96)%3==0).astype(float)
 kw = dict(n_estimators=3, max_depth=3, min_samples_split=4, subsample=1., colsample_bytree=1.)
-C=sk.PKBoostClassifier
+C=sk.DRBClassifier
 errors=[]
 
 def reject(name, f):
@@ -24,17 +24,17 @@ def reject(name, f):
         errors.append(name)
         print("OPEN", name)
 
-for cls in C,n.PKBoostClassifier:
+for cls in C,n.DRBClassifier:
     for p in [dict(scale_pos_weight=3.),dict(auto=True),dict(class_weight="balanced")]:
         reject(str(cls)+str(p),lambda:cls(**p))
 for alias in "classifier","regressor","multiclass":
-    reject(alias,lambda:importlib.import_module("pkboost_sklearn."+alias))
-for name in "PKBoostAdaptive","PKBoostMultiClass":
+    reject(alias,lambda:importlib.import_module("drb_rs.sklearn."+alias))
+for name in "DRBAdaptive","DRBMultiClass":
     reject(name,lambda:getattr(n,name))
-for cls in sk.PKBoostRegressor,n.PKBoostRegressor:
+for cls in sk.DRBRegressor,n.DRBRegressor:
     reject("implicit regression",lambda:cls())
     reject("Huber",lambda:cls(objective="huber"))
-reject("native auto",lambda:n.PKBoostClassifier.auto())
+reject("native auto",lambda:n.DRBClassifier.auto())
 m=C(random_state=42,**kw).fit(x,y)
 reject("set_params",lambda:m.set_params(scale_pos_weight=3.))
 reject("pipeline",lambda:Pipeline([("a",m)]).set_params(a__scale_pos_weight=3.))
@@ -47,14 +47,14 @@ if "--observe" in sys.argv:
     sys.exit(0)
 assert n.RESTRICTED_V1
 for v in [True, np.array(1.), [1.]]:
-    reject("native scalar enforcement", lambda:n.PKBoostClassifier(scale_pos_weight=v))
-reject("explicit native Huber",lambda:n.PKBoostRegressor(objective="huber"))
-reject("explicit native auto",lambda:n.PKBoostRegressor(objective="auto"))
-reject("alias weight",lambda:sk.sklearn_interface.PKBoostClassifier(scale_pos_weight=3.))
-from pkboost_sklearn.sklearn_interface import PKBoostClassifier
-assert PKBoostClassifier is C
-reject("adaptive placeholder",lambda:sk.sklearn_interface.PKBoostAdaptiveClassifier())
-for cls,opts in [(C,{}),(sk.PKBoostRegressor,dict(objective="mse"))]:
+    reject("native scalar enforcement", lambda:n.DRBClassifier(scale_pos_weight=v))
+reject("explicit native Huber",lambda:n.DRBRegressor(objective="huber"))
+reject("explicit native auto",lambda:n.DRBRegressor(objective="auto"))
+reject("alias weight",lambda:sk.sklearn_interface.DRBClassifier(scale_pos_weight=3.))
+from drb_rs.sklearn.sklearn_interface import DRBClassifier
+assert DRBClassifier is C
+reject("adaptive placeholder",lambda:sk.sklearn_interface.DRBAdaptiveClassifier())
+for cls,opts in [(C,{}),(sk.DRBRegressor,dict(objective="mse"))]:
     m=cls(random_state=42,**opts,**kw)
     target=y if cls is C else x[:,0]-5
     reject("failed first",lambda:m.fit(x,target[:-1]))

@@ -4,10 +4,10 @@ import tempfile
 from pathlib import Path
 import numpy as np
 from sklearn.base import clone
-import pkboost_sklearn as sk
+import drb_rs.sklearn as sk
 
 print(sk.__file__)
-C = sk.PKBoostClassifier
+C = sk.DRBClassifier
 x = np.arange(80.)[:, None]
 j = (x[:, 0] >= 40).astype(int)
 kw = dict(n_estimators=2, subsample=1., random_state=1)
