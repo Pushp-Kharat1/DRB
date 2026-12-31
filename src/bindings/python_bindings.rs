@@ -698,7 +698,7 @@ impl PKBoostMultiClassPy {
     }
 }
 
-#[pymodule]
+#[pymodule(gil_used = true)]
 fn pkboost(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PKBoostClassifier>()?;
     m.add_class::<PKBoostAdaptive>()?;
