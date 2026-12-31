@@ -654,7 +654,8 @@ impl StatsPool {
             .map(|mut buf| {
                 buf.clear();
                 if buf.capacity() < capacity {
-                    buf.reserve(capacity - buf.capacity());
+                    // reserve_exact is relative to length, now zero.
+                    buf.reserve_exact(capacity);
                 }
                 buf
             })
@@ -686,7 +687,8 @@ impl IndexPool {
             .map(|mut buf| {
                 buf.clear();
                 if buf.capacity() < capacity {
-                    buf.reserve(capacity - buf.capacity());
+                    // reserve_exact is relative to length, now zero.
+                    buf.reserve_exact(capacity);
                 }
                 buf
             })
