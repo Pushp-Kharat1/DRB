@@ -21,11 +21,36 @@ def _dense(a, rank):
     return np.require(a, dtype=np.float64, requirements=["C", "A"])
 
 
-def _labels(y, classes):
-    y = np.asarray(y)
-    if y.ndim != 1 or not np.isin(y, classes).all():
-        raise ValueError("unknown class or incorrect label rank")
-    return np.ascontiguousarray(y == classes[1], dtype=np.float64)
+def _labels(y, classes, rows):
+    # Preserve the original scalars. Even asarray([0., 2**53+1]) loses a bit.
+    if np.shape(y) != (rows,):
+        raise ValueError("expected one target per row")
+    if type(y) is np.ndarray and y.dtype == classes.dtype and y.dtype.kind in "biufU":
+        positive = y == classes[1]
+        if not (positive | (y == classes[0])).all():
+            raise ValueError("unknown class")
+        return np.ascontiguousarray(positive, dtype=np.float64)
+
+    # Python int/float equality compares the represented values exactly, even
+    # outside binary64's consecutive integer range. Never cast a candidate
+    # to the class dtype before deciding membership or encoding its position.
+    negative, positive = map(_primitive, classes)
+    encoded = np.empty(rows, dtype=np.float64)
+    count = 0
+    for i, raw in enumerate(y):
+        if i >= rows:
+            raise ValueError("too many targets")
+        count += 1
+        value = _primitive(raw)
+        if value == negative:
+            encoded[i] = 0.
+        elif value == positive:
+            encoded[i] = 1.
+        else:
+            raise ValueError("unknown class")
+    if count != rows:
+        raise ValueError("too few targets")
+    return encoded
 
 
 def _primitive(value):
@@ -117,7 +142,7 @@ class _Restricted(BaseEstimator):
                 raise ValueError("binary targets required")
             _class_pair(classes)
             meta["classes_"] = classes
-            y = _labels(y, classes)
+            y = _labels(y, classes, len(X))
         else:
             y = _dense(y, 1)
         xv = yv = None
@@ -125,7 +150,7 @@ class _Restricted(BaseEstimator):
             if not isinstance(eval_set, tuple) or len(eval_set) != 2:
                 raise ValueError("expected a validation pair")
             xv = _dense(eval_set[0], 2)
-            yv = _labels(eval_set[1], classes) if self._binary else _dense(eval_set[1], 1)
+            yv = _labels(eval_set[1], classes, len(xv)) if self._binary else _dense(eval_set[1], 1)
         staged.fit(X, y, xv, yv, verbose)
         meta.update(_model=staged, n_features_in_=X.shape[1],
                     n_trees_=staged.get_n_trees(),
