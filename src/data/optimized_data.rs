@@ -1,5 +1,7 @@
 use crate::histogram_avx::{add_sample, add_stat};
-use ndarray::{Array2, ArrayView1, ArrayView2};
+#[cfg(any(test, not(feature = "restricted")))]
+use ndarray::ArrayView2;
+use ndarray::{Array2, ArrayView1};
 use rayon::prelude::*;
 
 /// Map a stored bin value to a histogram slot.
@@ -10,6 +12,7 @@ fn bin_index(value: u8, max_bin: usize) -> usize {
 
 /// Convert a legacy `i32` bin to the stored `u8` form.
 #[inline]
+#[cfg(any(test, not(feature = "restricted")))]
 fn saturate_bin(value: i32) -> u8 {
     value.clamp(0, 255) as u8
 }
@@ -60,6 +63,7 @@ pub fn gather_node_stats_par_into(
 /// order, so every feature's histogram can read them sequentially instead of
 /// re-gathering three random-access arrays per feature. Bounds-checked: this
 /// runs once per node, not once per feature.
+#[cfg(any(test, not(feature = "restricted")))]
 pub fn gather_node_stats(
     indices: &[usize],
     grad: &[f64],
@@ -78,6 +82,7 @@ pub const GATHER_CHUNK: usize = 8192;
 /// the stats for `indices[k]`: each output chunk is paired with the input
 /// chunk at the same offset via `zip` and written in place, so correctness
 /// does not depend on the order in which Rayon collects or flattens results.
+#[cfg(any(test, not(feature = "restricted")))]
 pub fn gather_node_stats_par(
     indices: &[usize],
     grad: &[f64],
@@ -116,30 +121,35 @@ impl TransposedData {
 
     /// Create TransposedData from row-major binned Array2<u8>.
     /// Input: (n_samples, n_features), Output: transposed to (n_features, n_samples).
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn from_binned_u8(binned: Array2<u8>) -> Self {
         Self::from_feature_major(binned.reversed_axes().as_standard_layout().into_owned())
     }
 
     /// Create TransposedData from binned Array2<i16> produced by histogram_builder.
     /// Input: (n_samples, n_features), Output: transposed to (n_features, n_samples) as u8.
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn from_binned(binned: Array2<i16>) -> Self {
         let binned_u8 = binned.mapv(|v| v.clamp(0, 255) as u8);
         Self::from_feature_major(binned_u8.reversed_axes().as_standard_layout().into_owned())
     }
 
     /// Create TransposedData from binned ArrayView2<i16> (avoids extra allocation)
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn from_binned_view(binned: ArrayView2<'_, i16>) -> Self {
         let binned_u8 = binned.map(|&v| v.clamp(0, 255) as u8);
         Self::from_feature_major(binned_u8.t().as_standard_layout().into_owned())
     }
 
     /// Create TransposedData from binned ArrayView2<u8>
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn from_binned_view_u8(binned: ArrayView2<'_, u8>) -> Self {
         Self::from_feature_major(binned.t().as_standard_layout().into_owned())
     }
 
     /// `features` is already (n_features, n_samples) in standard layout.
     /// Empty inputs keep their real dimensions, e.g. (n_features, 0).
+    #[cfg(any(test, not(feature = "restricted")))]
     fn from_feature_major(features: Array2<u8>) -> Self {
         debug_assert!(features.is_standard_layout());
         let (n_features, n_samples) = features.dim();
@@ -152,6 +162,7 @@ impl TransposedData {
 
     /// Legacy: Create from Vec<Vec<i32>> (deprecated, use from_binned instead)
     #[deprecated(note = "Use from_binned() with Array2<u8> for zero-copy performance")]
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn from_rows(rows: &[Vec<i32>]) -> Self {
         if rows.is_empty() {
             return Self {
@@ -612,6 +623,7 @@ pub struct CachedHistogram {
 }
 
 impl CachedHistogram {
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn new(grad: Vec<f64>, hess: Vec<f64>, y: Vec<f64>, count: Vec<f64>) -> Self {
         let n = grad.len();
         assert!(
@@ -631,16 +643,19 @@ impl CachedHistogram {
     }
 
     #[inline(always)]
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn len(&self) -> usize {
         self.bins.len()
     }
 
     #[inline(always)]
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn is_empty(&self) -> bool {
         self.bins.is_empty()
     }
 
     #[inline(always)]
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn as_bins(&self) -> &[[f64; 4]] {
         &self.bins
     }

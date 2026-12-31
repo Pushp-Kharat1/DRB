@@ -47,6 +47,7 @@ impl AUCCalculator {
             .sort_unstable_by(|&a, &b| y_scores[b].total_cmp(&y_scores[a]));
     }
 
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn roc_auc(&self, y_true: &[f64]) -> f64 {
         let total_pos = y_true.iter().filter(|&&label| label > 0.5).count() as f64;
         let total_neg = (y_true.len() as f64) - total_pos;
@@ -128,12 +129,14 @@ fn same_score(a: f64, b: f64) -> bool {
     a == b || (a.is_nan() && b.is_nan())
 }
 
+#[cfg(any(test, not(feature = "restricted")))]
 pub fn calculate_roc_auc(y_true: &[f64], y_scores: &[f64]) -> f64 {
     let mut calculator = AUCCalculator::new();
     calculator.prepare(y_scores);
     calculator.roc_auc(y_true)
 }
 
+#[cfg(any(test, not(feature = "restricted")))]
 pub fn calculate_pr_auc(y_true: &[f64], y_scores: &[f64]) -> f64 {
     let mut calculator = AUCCalculator::new();
     calculator.prepare(y_scores);

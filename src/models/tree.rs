@@ -210,6 +210,7 @@ impl OptimizedTreeShannon {
     }
 
     #[inline(always)]
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn predict_single(&self, x_binned_row: &[i16]) -> f64 {
         let mut current_node_index = 0;
 
@@ -267,6 +268,7 @@ impl OptimizedTreeShannon {
     }
 
     // OPTIMIZATION: Batch prediction with SIMD-friendly memory access
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn predict_batch(
         &self,
         transposed_data: &TransposedData,
@@ -286,6 +288,7 @@ impl OptimizedTreeShannon {
         }
     }
 
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn count_splits_on_features(&self, features: &[usize]) -> usize {
         let feature_set: HashSet<_> = features.iter().copied().collect();
         self.node_types
@@ -301,6 +304,7 @@ impl OptimizedTreeShannon {
         self.node_types.iter().filter(|&&t| t == 2).count()
     }
 
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn feature_dependency_score(&self, features: &[usize]) -> f64 {
         let total = self.count_total_splits();
         if total == 0 {
@@ -343,6 +347,7 @@ impl OptimizedTreeShannon {
         );
     }
 
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn fit_optimized_with_predictions(
         &mut self,
         transposed_data: &TransposedData,

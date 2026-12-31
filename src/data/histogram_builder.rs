@@ -63,6 +63,7 @@ impl OptimizedHistogramBuilder {
     }
 
     /// Select the edge-to-bin mapping used by transforms.
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn with_bin_convention(mut self, convention: BinConvention) -> Self {
         self.bin_convention = convention;
         self
@@ -239,6 +240,7 @@ impl OptimizedHistogramBuilder {
 
     /// Transform input data to binned representation (ArrayView2 -> Array2<i16>)
     /// This is zero-copy on input, returns owned binned data
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn transform(&self, x: ArrayView2<'_, f64>) -> Array2<i16> {
         let n_samples = x.nrows();
         let n_features = x.ncols();
@@ -335,6 +337,7 @@ impl OptimizedHistogramBuilder {
 
     /// Transform a single row (for incremental prediction)
     #[inline]
+    #[cfg(any(test, not(feature = "restricted")))]
     pub fn transform_row(&self, row: &[f64]) -> Vec<i16> {
         row.iter()
             .enumerate()
