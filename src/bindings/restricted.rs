@@ -32,7 +32,7 @@ fn unit(value: &Bound<'_, PyAny>) -> PyResult<f64> {
 
 macro_rules! interface {
 ($name:ident,$kind:ty,$split:literal,$($extra:item),*)=>{
-#[pyclass(module="pkboost")]
+#[pyclass(module="drb_rs._native")]
 struct $name{inner:$kind}
 
 #[pymethods]
@@ -77,7 +77,7 @@ $($extra)*
 }
 }
 interface!(
-    PKBoostClassifier,
+    DRBClassifier,
     Binary,
     20,
     fn predict_proba<'py>(
@@ -110,7 +110,7 @@ interface!(
     }
 );
 interface!(
-    PKBoostRegressor,
+    DRBRegressor,
     Mse,
     100,
     fn predict<'py>(
@@ -126,9 +126,9 @@ interface!(
     }
 );
 #[pymodule]
-fn pkboost(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PKBoostClassifier>()?;
-    m.add_class::<PKBoostRegressor>()?;
+fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<DRBClassifier>()?;
+    m.add_class::<DRBRegressor>()?;
     m.add("RESTRICTED_V1", true)?;
     Ok(())
 }
