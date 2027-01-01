@@ -7,7 +7,7 @@
 The starting public repository is [PushpKharat/DRB](https://github.com/PushpKharat/DRB). The inventory was taken against main `ccadc9b1876f3ba70981c79e1ce70c41a5983691` and the existing draft integration branch `f73de75c8af3168f57a885e4ee748c30c3be489d`. The latter is a candidate, not approved for merging. Reconfirm the actual qualified source before executing any migration.
 
 - Rust source is already grouped under `src/core`, `src/data`, `src/models`, `src/runtime`, `src/training`, `src/kernels`, `src/metrics` and `src/bindings`. `src/lib.rs` is the crate entry point and exposes historical module names through explicit path declarations.
-- The native extension and Rust crate retain the historical `pkboost` name; the sklearn wrappers currently reside in `pkboost_sklearn/`. Maturin build configuration lives in `pyproject.toml`.
+- At the historical inventory revision, the native extension and Rust crate retained the historical `pkboost` name and the sklearn wrappers resided in `pkboost_sklearn/`. For the restricted diagnostic the active Python namespace is now `drb_rs._native` and `drb_rs.sklearn`; the Rust crate remains `pkboost`. Maturin build configuration lives in `pyproject.toml`.
 - Native tests are distributed across source modules. Python serialization tests live in `tests/`; the existing integration candidate includes separate CI verification assets and benchmark configurations. The native benchmark path differs between main and that candidate.
 - Documentation is concentrated in `docs/`, the root README and contribution guide, and wrapper-specific documentation. Historical material should be clearly marked rather than silently treated as current documentation.
 - GitHub workflows, dependency declarations and lockfile, package metadata, explicit Cargo targets, public module aliases, test names, relative documentation links and model formats are all migration dependencies.
@@ -30,7 +30,7 @@ The target is a maintainable ownership structure, not an instruction to create e
 | Persistence and versioning | model, tree, binning and binding code | `src/persistence/` only when a justified extraction can preserve model formats |
 | Python FFI | `src/bindings/` | Retain |
 | Shared types, metrics and execution utilities | `src/core/`, `src/metrics/`, `src/runtime/` | Retain as cross-cutting boundaries |
-| Python packaging and tests | `pkboost_sklearn/`, `tests/`, `pyproject.toml` | A future `python/drb/` and `python/tests/` layout, only after deliberate compatibility design |
+| Python packaging and tests | `pkboost_sklearn/`, `tests/`, `pyproject.toml` | The restricted diagnostic uses `python/drb_rs/` and installed contract tests under `ci/`; the proposed broader architecture remains historical. |
 | Unit/integration and mathematical verification | inline tests and `tests/`, verification runners | Retain white-box unit tests with source; organize external cases under `tests/{mathematical,regression,integration,safety,fixtures}/` where appropriate |
 | Native benchmark and reproducible comparisons | `benches/`, benchmark assets | `benches/` for actual Cargo benchmark targets; `benchmarks/{configs,scripts}/` for controlled whole-library comparisons |
 | Technical documentation | `docs/`, release notes, wrapper docs | `docs/{architecture,mathematics,engineering,api,guides,releases}/` |

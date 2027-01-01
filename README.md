@@ -6,7 +6,7 @@
 
 **(Formerly PKBoost)**
 
-A Rust-native gradient boosting library for tabular data, with classification, regression, and experimental drift monitoring.
+A Rust-native gradient boosting project for tabular data. The restricted diagnostic supports binary classification and explicit MSE regression; drift research remains experimental.
 
 [![Rust](https://img.shields.io/badge/Rust%20minimum-1.85.0-black?style=for-the-badge)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/License-Apache--2.0%20OR%20GPL--3.0--or--later-blue.svg)](LICENSE)
@@ -16,9 +16,9 @@ A Rust-native gradient boosting library for tabular data, with classification, r
 
 ## What DRB is
 
-DRB combines histogram-based gradient boosting with Shannon entropy guidance, class-imbalance tools, and experimental components for detecting and responding to changing data. The project includes binary classification, one-vs-rest multiclass classification, and regression.
+DRB combines histogram-based gradient boosting with Shannon entropy guidance. The current restricted Python wheels expose binary classification and explicit MSE regression with unit training weights and 32 bins. Historical multiclass, broader objective and adaptation implementations remain research or legacy source, not supported interfaces in this diagnostic.
 
-The intended Python distribution is `drb-rs`. Import `drb_rs` for native estimators or `drb_rs.sklearn` for scikit-learn adapters. The existing Rust crate identifier remains `pkboost` for downstream compatibility.
+The Python source and diagnostic distribution use `drb-rs`. Import `drb_rs` for native estimators or `drb_rs.sklearn` for scikit-learn adapters. The existing Rust crate identifier remains `pkboost` for downstream compatibility.
 
 ## Launch and benchmarks
 
@@ -62,7 +62,7 @@ The Rust crate is still named `pkboost`; see the [Rust API documentation](https:
 
 - [Architecture and engineering scope](docs/ARCHITECTURE.md)
 - [Python package guide and installation](docs/PYTHON_BINDINGS.md)
-- [Multiclass guide](docs/MULTICLASS.md)
+- [Historical multiclass design (deferred)](docs/MULTICLASS.md)
 - [Rust API documentation](https://docs.rs/pkboost)
 - [Release notes](RELEASE_NOTES.md)
 - [Benchmark methodology and execution](benchmarks/README.md)
@@ -71,7 +71,7 @@ The Rust crate is still named `pkboost`; see the [Rust API documentation](https:
 
 ## Contributing and license
 
-Contributions are welcome through [issues and pull requests](https://github.com/Pushp-Kharat1/DRB). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change.
+Contributions are welcome through [issues and pull requests](https://github.com/PushpKharat/DRB). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change.
 
 If you are using AI agents to contribute to DRB, please use [AGENTS.md](AGENTS.md) as a mandatory verification layer throughout implementation, testing, and pre-submission review. Contributors remain responsible for the correctness and integrity of all AI-assisted changes.
 

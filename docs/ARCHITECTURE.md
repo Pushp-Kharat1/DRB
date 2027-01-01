@@ -1,17 +1,17 @@
 # DRB architecture and engineering scope
 
-DRB is Rust-native histogram gradient boosting with Python bindings. The project preserves established numerical, model and API contracts while changes are independently reviewed. This document describes the reviewed engineering reference and not a release qualification claim.
+DRB is Rust-native histogram gradient boosting with Python bindings. The project preserves established numerical, model and API contracts while changes are independently reviewed. The restricted Python diagnostic exposes unit-weight binary classification and explicit MSE regression with 32 bins. Legacy Rust and research modules below are retained history, not an assertion of supported Python functionality or release qualification.
 
 ## Static training and prediction
 
-- `src/data/histogram_builder.rs` constructs quantile bin boundaries and transformations. Compact bins and explicitly versioned legacy/new lookup conventions preserve compatible historical persistence behavior. Bin settings are validated; 32 is a common default, not the only supported native setting.
+- `src/data/histogram_builder.rs` constructs quantile bin boundaries and transformations. Compact bins and explicitly versioned legacy/new lookup conventions preserve compatible historical persistence behavior. Bin settings are validated; the restricted profile requires 32 bins. Broader legacy settings are not part of this release contract.
 - `src/data/optimized_data.rs` holds quantized transposed data and histogram statistics. Node-local gradient/Hessian/target gathering, histogram accumulation/subtraction, sampling and child row partitions supply tree construction. Native kernels use scalar and runtime-feature-aware paths; compile/emulation do not establish physical hardware support.
 - `src/models/tree.rs` constructs histogram trees using objective-specific statistics and gain; the classifier uses Shannon/Newton-related split machinery. Candidate ordering and tie handling remain part of the numerical contract.
 - `src/models/model.rs` owns binary ensembles, fitted bin conventions, seed configuration, validation checkpoints, learning-rate state and inference. `src/models/regression.rs` supplies MSE, Huber and Poisson regression, with objective-specific initialization and response-link behavior. `src/models/multiclass.rs` supplies one-vs-rest; `src/models/partitioned_classifier.rs` owns separate specialist models and monitor state.
 - PyO3 bindings in `src/bindings/restricted.rs` convert or borrow NumPy inputs and expose native estimators. `python/drb_rs/sklearn/` provides label mapping, fit/predict/scoring wrappers and supported binary persistence. Native and wrapper input contracts differ; see [Python guide](PYTHON_BINDINGS.md).
 - Prediction uses the retained fitted ensemble and the original fitted transform/weights. Validation scoring and pruning must remain consistent with those retained predictions. Repeat fitting, rejected refits, model loading and generation changes must preserve transaction boundaries and explicit state contracts.
 
-## Drift monitoring and experimental lifecycle
+## Historical drift monitoring and experimental lifecycle (deferred)
 
 `src/models/living_booster.rs` and `src/models/living_regressor.rs` retain the incumbent in legacy batch monitoring. They do not automatically add trees or publish a new model.
 

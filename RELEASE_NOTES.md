@@ -2,9 +2,13 @@
 
 ## Unreleased — pre-beta engineering candidate (under scrutiny)
 
-**Expected invited beta: 14 January 2027. Target stable release: 20 February 2027.** Both dates remain conditional on release gates and explicit approval. This is not a published package or release announcement. The existing `pkboost` crate/distribution/import names remain in the reviewed source; `drb-rs` is the planned distribution name, not a completed publication.
+**Expected invited beta: 14 January 2027. Target stable release: 20 February 2027.** Both dates remain conditional on release gates and explicit approval. This is not a published package or release announcement. The restricted Python diagnostic source uses distribution `drb-rs` and import `drb_rs`, including `drb_rs.sklearn`. The Rust crate identifier remains `pkboost`; package publication is not authorized.
 
-### Correctness and compatibility
+### Current restricted diagnostic boundary
+
+Only binary classification and explicit MSE regression with unit training weights and 32 bins are supported in this profile. The entries below describe historical engineering evidence, not a statement that all reviewed functionality is exposed or qualified now.
+
+### Historical correctness and compatibility
 
 - Reconciled quantile-bin lookup for fresh fits and retained legacy bin lookup for compatible old model records.
 - Corrected validation final-checkpoint handling, retained ensemble state, adaptive learning-rate/raw-margin consistency, and regression objective initialization and transformations. These are correctness changes, not a claim that all historical prediction behavior is unchanged.
@@ -15,7 +19,7 @@
 - Explicit successful binary specialist refits reset generation-specific monitoring/calibration state. Manual specialist replacement and unqualified multiclass lifecycle behavior remain outside the accepted scope.
 - Removed import-time legacy updater requests; use the channel that supplied the exact installed artifact.
 
-### Monitoring and experimental lifecycle
+### Historical monitoring and experimental lifecycle (deferred)
 
 Legacy classifier/regressor adaptation entry points retain incumbents and monitor only. The separate native prospective experiment tracks event and model identity, disjoint training and gate records, chronological label availability, bounded evidence/attempts and explicit trusted local checkpoint/restart. A favorable assessment can request review; it cannot automatically promote or publish a candidate. No production transaction, distributed recovery or statistical effectiveness claim is made.
 
