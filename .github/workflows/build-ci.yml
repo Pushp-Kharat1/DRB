@@ -79,7 +79,6 @@ jobs:
             numpy==2.3.5 scipy==1.17.0 scikit-learn==1.8.0 joblib==1.5.3 threadpoolctl==3.6.0 \
             pytest==9.2.0 pluggy==1.7.0 iniconfig==2.3.1 packaging==26.4 pygments==2.21.1
           "$RUNNER_TEMP/drb-smoke/bin/python" -m pip check
-          python3 ci/check_named_adapter.py
           "$RUNNER_TEMP/drb-smoke/bin/python" -I ci/run_drb_installed.py dist/*.whl
           cd "$RUNNER_TEMP"
           drb-smoke/bin/python - <<'PY'

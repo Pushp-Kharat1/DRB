@@ -1,4 +1,4 @@
-"""Active DRB port of drb_rs.sklearn/test_sklearn_compat.py. Original evidence preserved separately."""
+"""Active DRB port of historical pkboost_sklearn/test_sklearn_compat.py. Original evidence preserved separately."""
 import numpy as np
 from sklearn.datasets import make_classification, make_regression
 from sklearn.model_selection import train_test_split, cross_val_score, GridSearchCV
