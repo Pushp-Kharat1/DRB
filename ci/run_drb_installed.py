@@ -9,15 +9,23 @@ import zipfile
 
 if not __debug__ or not sys.flags.isolated or len(sys.argv) != 2:
     raise SystemExit("Use python -I ci/run_drb_installed.py path/to/wheel.whl")
+def legacy_namespace(member):
+    parts = member.split("/")
+    # Wheels may put importable files directly at root or under .data/purelib
+    # and .data/platlib, which are relocated on installation.
+    if len(parts) >= 3 and parts[0].endswith(".data") and parts[1] in {"purelib", "platlib"}:
+        parts = parts[2:]
+    return parts[0] in {"pkboost", "pkboost_sklearn", "drb",
+                        "pkboost.py", "pkboost_sklearn.py", "drb.py"}
+
+
 wheel = Path(sys.argv[1])
 dist = distribution("drb-rs")
 print(wheel.name, hashlib.sha256(wheel.read_bytes()).hexdigest(), flush=True)
 with zipfile.ZipFile(wheel) as z:
     members = {n for n in z.namelist() if not n.endswith("/")}
     # Historical installations may coexist, but this wheel must never supply them.
-    assert not any(n.split("/")[0] in {"pkboost", "pkboost_sklearn", "drb",
-                                      "pkboost.py", "pkboost_sklearn.py", "drb.py"}
-                   for n in members), "unexpected legacy import namespace in DRB wheel"
+    assert not any(legacy_namespace(n) for n in members), "unexpected legacy import namespace in DRB wheel"
     payload = {n for n in members if n.startswith("drb_rs/")}
     assert "drb_rs/__init__.py" in payload
     for name in payload:

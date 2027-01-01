@@ -13,10 +13,12 @@ import drb_rs
 from drb_rs.sklearn import DRBClassifier as C, DRBRegressor as R
 
 
-def reject(call):
+def reject(call, message=None):
     try:
         call()
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as exc:
+        if message is not None:
+            assert message in str(exc), str(exc)
         return
     raise AssertionError("unsupported operation accepted")
 
@@ -58,7 +60,12 @@ for labels in (("negative", "positive"), (-1, 0), (2, 4)):
     np.testing.assert_array_equal(relabel.predict(X), labels[encoded.predict(X)])
     assert is_classifier(relabel)
     assert clone(relabel).get_params() == relabel.get_params()
-    np.testing.assert_array_equal(relabel.predict(X), labels[(relabel.predict_proba(X)[:, 1] >= .5).astype(int)])
+    pr = relabel.predict_proba(X)
+    # Legacy argmax is equivalent only away from a 0.5 tie; the restricted
+    # threshold explicitly chooses the positive class on ties.
+    non_ties = pr[:, 1] != .5
+    np.testing.assert_array_equal(relabel.predict(X)[non_ties], labels[np.argmax(pr[non_ties], axis=1)])
+    np.testing.assert_array_equal(relabel.predict(X), labels[(pr[:, 1] >= .5).astype(int)])
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "fit.json"
         relabel.save_model(path)
@@ -78,12 +85,13 @@ before = m.predict_proba(X).copy()
 before_classes = m.classes_.copy()
 before_count = m.n_trees_
 before_state = m._model.to_bytes()
-reject(lambda: m.fit(X, y, sample_weight=np.linspace(1., 8., len(X))))
+reject(lambda: m.fit(X, y, sample_weight=np.linspace(1., 8., len(X))), "sample_weight")
 np.testing.assert_array_equal(m.predict_proba(X), before)
 np.testing.assert_array_equal(m.classes_, before_classes)
 assert m.n_trees_ == before_count and m._model.to_bytes() == before_state
 reject(lambda: m._model.fit(np.ascontiguousarray(X), y.astype(float),
-                            np.empty((0, X.shape[1])), np.empty(0)))
+                            np.empty((0, X.shape[1])), np.empty(0)), "nonempty")
+reject(lambda: m._model.fit(np.ascontiguousarray(X), np.zeros(len(y))), "both classes")
 assert m._model.to_bytes() == before_state
 np.testing.assert_array_equal(m.predict_proba(X), before)
 fresh = clone(m).fit(X, y)
@@ -129,7 +137,7 @@ native.fit(np.ascontiguousarray(X), target)
 np.testing.assert_array_equal(expected, r.predict(X))
 np.testing.assert_array_equal(expected, native.predict(np.ascontiguousarray(X)))
 before = r._model.to_bytes()
-reject(lambda: r.fit(X, target, sample_weight=np.ones(len(X))))
+reject(lambda: r.fit(X, target, sample_weight=np.ones(len(X))), "sample_weight")
 assert r._model.to_bytes() == before
 np.testing.assert_array_equal(expected, r.predict(X))
 print("Supported legacy semantic assertions passed; retired behaviors not executed")
