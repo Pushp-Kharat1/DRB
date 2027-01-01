@@ -17,8 +17,8 @@ for case,seed,threads,budget,rep in itertools.product(cfg['cases'],cfg['seeds'],
     for name in order:
         e=cfg['engines'][name]
         item=dict(case=case,seed=seed,threads=threads,budget=budget,repeat=rep,name=name,role=cfg['role'],engine=e['engine'],python=e['python'],sha=e.get('expected_extension_sha'),layout=cfg.get('layout','C'),weak=cfg.get('weak',False),csr=e.get('csr',False))
-        # auto modes have no budget control, only one fit per seed/repetition/thread.
-        if cases[case]['kind']!='binary' and e['engine'].startswith('drb') and budget!=cfg['budgets'][0]:continue
+        # Restricted binary and explicit MSE both have a declared round cap.
+        # Deferred objective cells remain explicit unsupported outcomes.
         item['id']=hashlib.sha256(json.dumps(item,sort_keys=True).encode()).hexdigest()[:20];plan.append(item)
 manifest={'matrix_sha256':hashlib.sha256((P/'matrix.json').read_bytes()).hexdigest(),'worker_sha256':hashlib.sha256((P/'bench.py').read_bytes()).hexdigest(),'config_sha256':hashlib.sha256(x.config.read_bytes()).hexdigest(),'trials':plan}
 q=x.out/'plan.json'; txt=json.dumps(manifest,indent=2)

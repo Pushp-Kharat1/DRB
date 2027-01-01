@@ -4,15 +4,21 @@ import argparse,hashlib,json,os,pathlib,time,sys,resource
 p=argparse.ArgumentParser();p.add_argument('--out',type=pathlib.Path,required=True)
 p.add_argument('--seed',type=int,default=17301);p.add_argument('--rows',type=int,default=2000)
 p.add_argument('--threads',type=int,default=1);p.add_argument('--trees',type=int,default=30)
+p.add_argument('--expected-extension-sha',required=True)
 a=p.parse_args()
 if not 200<=a.rows<=20000 or not 1<=a.threads<=8 or not 1<=a.trees<=100:raise SystemExit('bounded rows 200..20000, threads 1..8, trees 1..100')
 os.environ.update(RAYON_NUM_THREADS=str(a.threads),OMP_NUM_THREADS=str(a.threads),OPENBLAS_NUM_THREADS='1',MKL_NUM_THREADS='1')
 import numpy as np
 from sklearn.metrics import average_precision_score,roc_auc_score
 from importlib.metadata import distribution
-import pkboost
-d=distribution('pkboost');files=[pathlib.Path(d.locate_file(f)) for f in d.files if str(f).startswith('pkboost/') and str(f).endswith(('.so','.pyd','.dylib'))]
-if len(files)!=1:raise RuntimeError('Expected installed pkboost native module')
+import drb_rs
+d=distribution('drb-rs');files=[pathlib.Path(d.locate_file(f)) for f in d.files if str(f).startswith('drb_rs/') and str(f).endswith(('.so','.pyd','.dylib'))]
+if (len(files)!=1 or files[0].resolve()!=pathlib.Path(drb_rs._native.__file__).resolve()
+        or not drb_rs.RESTRICTED_V1
+        or pathlib.Path(drb_rs.__file__).resolve() not in {pathlib.Path(d.locate_file(f)).resolve() for f in d.files}):
+    raise RuntimeError('Expected installed restricted drb-rs native module')
+if hashlib.sha256(files[0].read_bytes()).hexdigest()!=a.expected_extension_sha:
+    raise RuntimeError('Native extension hash mismatch')
 rng=np.random.default_rng(a.seed)
 n=a.rows
 train=rng.normal(size=(n,8)); train_y=(train[:,0]+.7*train[:,1]+rng.normal(size=n)>.9).astype(np.float64)
@@ -23,7 +29,7 @@ y=(logits>.9).astype(np.float64)
 arrival=np.arange(2*n)+rng.integers(0,max(2,n//4),size=2*n)
 def stage(fn):
     t=time.perf_counter_ns();c=time.process_time_ns();v=fn();return v,dict(wall_ns=time.perf_counter_ns()-t,cpu_ns=time.process_time_ns()-c)
-m=pkboost.PKBoostClassifier(n_estimators=a.trees,max_depth=4,random_seed=a.seed,subsample=1.,colsample_bytree=1.,scale_pos_weight=1.)
+m=drb_rs.DRBClassifier(n_estimators=a.trees,max_depth=4,random_seed=a.seed,subsample=1.,colsample_bytree=1.,scale_pos_weight=1.)
 _,fit=stage(lambda:m.fit(train,train_y,verbose=False))
 pred,predict=stage(lambda:np.asarray(m.predict_proba(stream)))
 if not np.isfinite(pred).all():raise RuntimeError('nonfinite predictions')

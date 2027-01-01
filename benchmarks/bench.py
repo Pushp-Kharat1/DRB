@@ -71,22 +71,32 @@ report={'status':'trial_started','args':vars(a)|{'out':str(a.out)},'case':w,'mat
 a.out.parent.mkdir(parents=True,exist_ok=True)
 try:
     if a.sparse_csr and (a.case!='sparse' or is_drb):raise NotImplementedError('CSR is a distinct competitor-only representation; DRB API requires dense arrays')
-    if a.engine=='drb-wrapper' and a.case=='missing':raise NotImplementedError('wrapper check_X_y disallows NaN; native binding ordinary missing path measured separately')
-    pkg='pkboost' if is_drb else a.engine
+    if is_drb and kind not in ('binary', 'regression'):
+        raise NotImplementedError('multiclass deferred in restricted DRB profile')
+    if is_drb and 'missing_fraction' in w:
+        raise NotImplementedError('restricted DRB requires finite inputs')
+    if a.engine=='drb' and a.layout != 'C':
+        raise NotImplementedError('restricted native DRB requires aligned C-order float64 input')
+    pkg='drb-rs' if is_drb else a.engine
     if a.engine=='xgboost':
         try: md.version('xgboost-cpu'); pkg='xgboost-cpu'
         except md.PackageNotFoundError: pass
     pkg_start=time.perf_counter_ns();pkg_cpu=time.process_time_ns()
     report['packages'][pkg]=md.version(pkg)
     if is_drb:
-        import pkboost
-        d=md.distribution(pkg);ext=[pathlib.Path(d.locate_file(f)) for f in d.files if str(f).startswith('pkboost/') and str(f).endswith(('.so','.pyd','.dylib'))]
-        assert len(ext)==1
+        import drb_rs
+        d=md.distribution(pkg);ext=[pathlib.Path(d.locate_file(f)) for f in d.files if str(f).startswith('drb_rs/') and str(f).endswith(('.so','.pyd','.dylib'))]
+        assert len(ext)==1 and ext[0].resolve()==pathlib.Path(drb_rs._native.__file__).resolve()
+        assert drb_rs.RESTRICTED_V1
+        installed={pathlib.Path(d.locate_file(f)).resolve() for f in d.files}
+        assert pathlib.Path(drb_rs.__file__).resolve() in installed
         report['extension_sha256']=sha(ext[0].read_bytes()); report['extension_path']=str(ext[0])
         if not a.expected_extension_sha:raise ValueError('expected wheel extension hash required')
         assert report['extension_sha256']==a.expected_extension_sha
-        if a.engine=='drb-wrapper':import pkboost_sklearn as api
-        else:api=pkboost
+        if a.engine=='drb-wrapper':
+            import drb_rs.sklearn as api
+            assert pathlib.Path(api.__file__).resolve() in installed
+        else:api=drb_rs
     elif a.engine=='lightgbm':import lightgbm as api
     else:import xgboost as api
     report['stages']['engine_import']={'wall_ns':time.perf_counter_ns()-pkg_start,'cpu_ns':time.process_time_ns()-pkg_cpu}
@@ -101,11 +111,13 @@ try:
         if kind=='binary':
             par=dict(n_estimators=a.budget,max_depth=w['depth'],scale_pos_weight=1.,gamma=0.,**cfg)
             par['random_state' if a.engine=='drb-wrapper' else 'random_seed']=a.seed
-            model=api.PKBoostClassifier(**par); report['budget_control']='explicit upper bound; actual tree count recorded'
+            model=api.DRBClassifier(**par); report['budget_control']='explicit upper bound; actual tree count recorded'
         elif kind=='regression':
-            model=api.PKBoostRegressor(); report['budget_control']='automatic; native API lacks tree count/depth/seed; not matched fixed workload'
+            par=dict(n_estimators=a.budget,max_depth=w['depth'],objective='mse',gamma=0.,**cfg)
+            par['random_state' if a.engine=='drb-wrapper' else 'random_seed']=a.seed
+            model=api.DRBRegressor(**par); report['budget_control']='explicit MSE round cap; actual tree count recorded'
         else:
-            model=api.PKBoostMultiClass(w['classes']); report['budget_control']='native automatic; no tree/depth/seed control; not matched fixed workload'
+            raise NotImplementedError('unsupported restricted DRB objective')
     else:
         par=dict(n_estimators=a.budget,max_depth=w['depth'],learning_rate=cfg['learning_rate'],subsample=1.,colsample_bytree=1.,reg_lambda=1.,n_jobs=a.threads,random_state=a.seed)
         if a.engine=='lightgbm':
@@ -140,14 +152,18 @@ try:
         report['metrics']={'rmse':rmse,'mae':float(np.mean(abs(t-pred))),'r2':float(metrics.r2_score(t,pred)),'train_mean_baseline_rmse':zero};report['quality_pass']=rmse<=M['quality_thresholds']['regression']['rmse_over_train_mean_baseline_max']*zero
     else:
         ac=float(metrics.accuracy_score(t,np.argmax(pred,axis=1)));report['metrics']={'accuracy':ac,'log_loss':float(metrics.log_loss(t,pred))};report['quality_pass']=ac>=M['quality_thresholds']['multiclass']['accuracy_min']
-    if is_drb and kind=='binary':
+    if is_drb:
         m=model._model if a.engine=='drb-wrapper' else model
         report['tree_count']=m.get_n_trees();txt,report['stages']['serialize']=stage(m.to_json)
-        restored,report['stages']['restore']=stage(lambda:pkboost.PKBoostClassifier.from_json(txt))
+        restored,report['stages']['restore']=stage(lambda:type(m).from_json(txt))
         model_bytes=txt.encode();report['model_sha256']=sha(model_bytes);report['model_bytes']=len(model_bytes)
-        original=np.asarray(m.predict_proba(q));replay=np.asarray(restored.predict_proba(q))
+        # The wrapper may have converted a non-native layout; verify persistence on
+        # the documented native input representation, not the wrapper transport.
+        native_q=np.require(q,dtype=np.float64,requirements=['C','A'])
+        native_predict=lambda target:target.predict(native_q) if kind=='regression' else target.predict_proba(native_q)
+        original=np.asarray(native_predict(m));replay=np.asarray(native_predict(restored))
         report['roundtrip_exact']=digest(original)==digest(replay)
-        if not report['roundtrip_exact']:raise ValueError('binary prediction round-trip mismatch')
+        if not report['roundtrip_exact']:raise ValueError('prediction round-trip mismatch')
     elif not is_drb:
         if a.engine=='lightgbm':report['tree_count']=model.booster_.num_trees()
         else:report['tree_count']=len(model.get_booster().get_dump())
