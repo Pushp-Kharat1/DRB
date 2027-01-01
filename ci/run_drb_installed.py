@@ -15,8 +15,8 @@ def legacy_namespace(member):
     # and .data/platlib, which are relocated on installation.
     if len(parts) >= 3 and parts[0].endswith(".data") and parts[1] in {"purelib", "platlib"}:
         parts = parts[2:]
-    return parts[0] in {"pkboost", "pkboost_sklearn", "drb",
-                        "pkboost.py", "pkboost_sklearn.py", "drb.py"}
+    # Binary extension names contain ABI/platform suffixes before the extension.
+    return parts[0].split(".")[0] in {"pkboost", "pkboost_sklearn", "drb"}
 
 
 wheel = Path(sys.argv[1])
